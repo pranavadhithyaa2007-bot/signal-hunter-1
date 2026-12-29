@@ -30,6 +30,29 @@
       </div>
     </div>
 
+    <!-- Top-center Compass Indicator -->
+    <div id="hud-compass" class="hud-panel compass-panel hidden" aria-label="Signal compass indicator">
+      <div class="compass-dial">
+        <span class="cardinal c-n">N</span>
+        <span class="cardinal c-e">E</span>
+        <span class="cardinal c-s">S</span>
+        <span class="cardinal c-w">W</span>
+        <div id="compass-needle" class="compass-needle">
+          <div class="needle-tip"></div>
+          <div class="needle-tail"></div>
+        </div>
+        <div class="compass-center"></div>
+      </div>
+      <div class="compass-meta">
+        <div id="compass-target" class="compass-target">HIDDEN SIG</div>
+        <div class="compass-values">
+          <span id="compass-deg">000°</span>
+          <span class="compass-sep">•</span>
+          <span id="compass-dist">--m</span>
+        </div>
+      </div>
+    </div>
+
     <!-- Top-right controls / audio / score -->
     <div id="hud-top-right" class="hud-panel hidden">
       <div class="score-box">

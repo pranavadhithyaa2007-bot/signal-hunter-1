@@ -10,9 +10,16 @@
   const scopeCtx = scopeCanvas.getContext("2d");
 
   const hudTopLeft = document.getElementById("hud-top-left");
+  const hudCompass = document.getElementById("hud-compass");
   const hudTopRight = document.getElementById("hud-top-right");
   const hudTuner = document.getElementById("hud-tuner");
   const hudControls = document.getElementById("hud-controls");
+
+  const compassNeedleEl = document.getElementById("compass-needle");
+  const compassNeedleTipEl = compassNeedleEl ? compassNeedleEl.querySelector(".needle-tip") : null;
+  const compassTargetEl = document.getElementById("compass-target");
+  const compassDegEl = document.getElementById("compass-deg");
+  const compassDistEl = document.getElementById("compass-dist");
 
   const sectorBadgeEl = document.getElementById("sector-badge");
   const sectorNameEl = document.getElementById("sector-name");
@@ -340,6 +347,7 @@
   function setHudVisible(visible) {
     const fn = visible ? "remove" : "add";
     hudTopLeft.classList[fn]("hidden");
+    hudCompass.classList[fn]("hidden");
     hudTopRight.classList[fn]("hidden");
     hudTuner.classList[fn]("hidden");
     hudControls.classList[fn]("hidden");
@@ -1402,6 +1410,53 @@
       signalTrendEl.classList.add("warm");
     } else {
       signalTrendEl.textContent = "SEARCHING";
+    }
+
+    // Top-center Compass Indicator — guides toward the hidden radio signal (or tower when armed)
+    let compassTarget = null;
+    let isTowerTarget = false;
+    if (world.tower.active) {
+      compassTarget = world.tower;
+      isTowerTarget = true;
+    } else {
+      const hidden = world.beacons.find((b) => b.isHidden && !b.decoded);
+      if (hidden) {
+        compassTarget = hidden;
+      } else {
+        // Fallback to nearest undecoded beacon
+        let nearest = null;
+        let bestD = Infinity;
+        for (const b of world.beacons) {
+          if (b.decoded) continue;
+          const d = dist(player.x, player.y, b.x, b.y);
+          if (d < bestD) {
+            bestD = d;
+            nearest = b;
+          }
+        }
+        compassTarget = nearest;
+      }
+    }
+
+    if (compassTarget) {
+      const dx = compassTarget.x - player.x;
+      const dy = compassTarget.y - player.y;
+      const dMeters = Math.max(0, Math.round(Math.hypot(dx, dy) / 6));
+      // Angle where 0° = North (up), 90° = East (right)
+      const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 90 + 360) % 360;
+      compassNeedleEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+      compassDegEl.textContent = `${String(Math.round(deg) % 360).padStart(3, "0")}°`;
+      compassDistEl.textContent = `${dMeters}m`;
+
+      if (isTowerTarget) {
+        compassTargetEl.textContent = "RELAY TOWER";
+        compassTargetEl.classList.add("tower");
+        if (compassNeedleTipEl) compassNeedleTipEl.classList.add("tower");
+      } else {
+        compassTargetEl.textContent = compassTarget.isHidden ? "HIDDEN SIG" : `BEACON ${compassTarget.callsign}`;
+        compassTargetEl.classList.remove("tower");
+        if (compassNeedleTipEl) compassNeedleTipEl.classList.remove("tower");
+      }
     }
 
     drawScope();
