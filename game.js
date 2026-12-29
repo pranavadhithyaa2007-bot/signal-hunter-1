@@ -382,6 +382,7 @@
     const cy = cfg.worldH / 2;
 
     const obstacles = [];
+    const barriers = [];
     const lakes = [];
     const beacons = [];
     const paths = [];
@@ -609,6 +610,40 @@
       }
     }
 
+    // Forest Barriers: fallen mossy logs & weathered wooden rail fences
+    const barrierCount = index === 0 ? 14 : 12;
+    for (let i = 0; i < barrierCount; i++) {
+      let tries = 0;
+      while (tries < 40) {
+        tries++;
+        const bx = rand(180, cfg.worldW - 180);
+        const by = rand(180, cfg.worldH - 180);
+        const ang = rand(0, Math.PI);
+        const halfLen = rand(42, 68);
+        const x1 = bx - Math.cos(ang) * halfLen;
+        const y1 = by - Math.sin(ang) * halfLen;
+        const x2 = bx + Math.cos(ang) * halfLen;
+        const y2 = by + Math.sin(ang) * halfLen;
+        const radius = rand(11, 14);
+        const kind = i % 2 === 0 ? "log" : "fence";
+
+        if (
+          dist(bx, by, cx, cy) < 185 ||
+          !isClearOfPaths(bx, by, halfLen * 0.6 + 26) ||
+          !isClearOfPaths(x1, y1, 24) ||
+          !isClearOfPaths(x2, y2, 24) ||
+          !isClearOf(beacons, bx, by, halfLen + 74) ||
+          !isClearOf(cells, bx, by, halfLen + 40) ||
+          !isClearOf(lakes, bx, by, halfLen + 18) ||
+          !isClearOf(obstacles, bx, by, halfLen * 0.5 + 22)
+        ) {
+          continue;
+        }
+        barriers.push({ kind, x1, y1, x2, y2, cx: bx, cy: by, r: radius, ang, len: halfLen * 2 });
+        break;
+      }
+    }
+
     // Static anomalies (patrolling EM storms)
     for (let i = 0; i < cfg.anomalies; i++) {
       const ang = (i / Math.max(1, cfg.anomalies)) * Math.PI * 2 + rand(-0.4, 0.4);
@@ -684,6 +719,7 @@
       cfg,
       tower,
       obstacles,
+      barriers,
       lakes,
       beacons,
       paths,
@@ -1005,27 +1041,46 @@
     player.x = clamp(player.x + player.vx * dt, 34, world.cfg.worldW - 34);
     player.y = clamp(player.y + player.vy * dt, 34, world.cfg.worldH - 34);
 
-    // Resolve obstacle collisions
-    for (const ob of world.obstacles) {
-      const d = dist(player.x, player.y, ob.x, ob.y);
-      const minD = player.r + ob.r * (ob.kind === "tree" ? 0.72 : 0.92);
-      if (d < minD && d > 0.001) {
+    // Solid multi-pass collision solver (rocks, trees, barriers & central tower)
+    const resolveCircleHit = (cxOb, cyOb, rad) => {
+      const dx = player.x - cxOb;
+      const dy = player.y - cyOb;
+      const d = Math.hypot(dx, dy);
+      const minD = player.r + rad;
+      if (d < minD && d > 0.0001) {
+        const nx = dx / d;
+        const ny = dy / d;
         const push = minD - d;
-        player.x += ((player.x - ob.x) / d) * push;
-        player.y += ((player.y - ob.y) / d) * push;
+        player.x += nx * push;
+        player.y += ny * push;
+        const vn = player.vx * nx + player.vy * ny;
+        if (vn < 0) {
+          player.vx -= vn * nx;
+          player.vy -= vn * ny;
+        }
       }
-    }
+    };
 
-    // Tower collision
-    {
-      const t = world.tower;
-      const d = dist(player.x, player.y, t.x, t.y);
-      const minD = player.r + 22;
-      if (d < minD && d > 0.001 && !t.active) {
-        const push = minD - d;
-        player.x += ((player.x - t.x) / d) * push;
-        player.y += ((player.y - t.y) / d) * push;
+    for (let pass = 0; pass < 3; pass++) {
+      // Rocks & trees
+      for (const ob of world.obstacles) {
+        resolveCircleHit(ob.x, ob.y, ob.r * (ob.kind === "tree" ? 0.72 : 0.92));
       }
+      // Fallen logs & wooden fence barriers (capsule segment collision)
+      for (const br of world.barriers) {
+        const sx = br.x2 - br.x1;
+        const sy = br.y2 - br.y1;
+        const lenSq = sx * sx + sy * sy;
+        const t = lenSq > 0 ? clamp(((player.x - br.x1) * sx + (player.y - br.y1) * sy) / lenSq, 0, 1) : 0;
+        resolveCircleHit(br.x1 + sx * t, br.y1 + sy * t, br.r);
+      }
+      // Central tower base
+      if (!world.tower.active) {
+        resolveCircleHit(world.tower.x, world.tower.y, 22);
+      }
+      // Keep inside world perimeter fence
+      player.x = clamp(player.x, 34, world.cfg.worldW - 34);
+      player.y = clamp(player.y, 34, world.cfg.worldH - 34);
     }
 
     // Footsteps trail
@@ -2084,6 +2139,84 @@
         ctx.fillText(`${sigPct}%`, player.x, by + 16);
         ctx.restore();
       }
+    }
+
+    // Barriers (fallen mossy logs & wooden rail fences)
+    for (const br of world.barriers) {
+      if (Math.abs(br.cx - cam.x) > state.viewW * 0.7 || Math.abs(br.cy - cam.y) > state.viewH * 0.7) continue;
+      ctx.save();
+      ctx.lineCap = "round";
+
+      // Ground shadow
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.36)";
+      ctx.lineWidth = br.r * 2 + 4;
+      ctx.beginPath();
+      ctx.moveTo(br.x1 + 4, br.y1 + 7);
+      ctx.lineTo(br.x2 + 4, br.y2 + 7);
+      ctx.stroke();
+
+      if (br.kind === "log") {
+        // Bark body
+        ctx.strokeStyle = "#4d3524";
+        ctx.lineWidth = br.r * 2;
+        ctx.beginPath();
+        ctx.moveTo(br.x1, br.y1);
+        ctx.lineTo(br.x2, br.y2);
+        ctx.stroke();
+
+        // Top highlight ridge
+        ctx.strokeStyle = "#6c4c34";
+        ctx.lineWidth = br.r * 0.75;
+        ctx.beginPath();
+        ctx.moveTo(br.x1, br.y1 - 3);
+        ctx.lineTo(br.x2, br.y2 - 3);
+        ctx.stroke();
+
+        // Moss patches along the fallen log
+        ctx.fillStyle = pal.moss || "#346e48";
+        ctx.beginPath();
+        ctx.arc(br.cx - Math.cos(br.ang) * 14, br.cy - Math.sin(br.ang) * 14 - 3, 6.5, 0, Math.PI * 2);
+        ctx.arc(br.cx + Math.cos(br.ang) * 18, br.cy + Math.sin(br.ang) * 18 - 2, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cut end-grain caps
+        ctx.fillStyle = "#8c6848";
+        ctx.beginPath();
+        ctx.arc(br.x1, br.y1, br.r * 0.62, 0, Math.PI * 2);
+        ctx.arc(br.x2, br.y2, br.r * 0.62, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Weathered wooden rail fence
+        ctx.strokeStyle = "#5f4c39";
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(br.x1, br.y1);
+        ctx.lineTo(br.x2, br.y2);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#877059";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(br.x1, br.y1 - 1.5);
+        ctx.lineTo(br.x2, br.y2 - 1.5);
+        ctx.stroke();
+
+        // Fence posts
+        const posts = 3;
+        for (let i = 0; i < posts; i++) {
+          const t = i / (posts - 1);
+          const px = br.x1 + (br.x2 - br.x1) * t;
+          const py = br.y1 + (br.y2 - br.y1) * t;
+          ctx.fillStyle = "#3c2e22";
+          ctx.strokeStyle = "#9e856a";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.roundRect(px - 6, py - 6, 12, 12, 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
     }
 
     // Obstacles (rocks & trees drawn above player feet)
