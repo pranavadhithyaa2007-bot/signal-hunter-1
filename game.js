@@ -629,9 +629,14 @@
     player = {
       x: cx,
       y: cy + 88,
+      vx: 0,
+      vy: 0,
       r: 14,
       aim: -Math.PI / 2,
-      speed: 225,
+      speed: 235,
+      accel: 1650,
+      friction: 1450,
+      speedRatio: 0,
       battery: 100,
       freq: 98.0,
       pingCooldown: 0,
@@ -842,6 +847,10 @@
     input.keys.delete(e.code);
   });
 
+  window.addEventListener("blur", () => {
+    input.keys.clear();
+  });
+
   canvas.addEventListener("mousemove", (e) => {
     input.mouseX = e.clientX;
     input.mouseY = e.clientY;
@@ -908,13 +917,11 @@
     // Check water
     player.inWater = world.lakes.some((lk) => dist(player.x, player.y, lk.x, lk.y) < lk.r - 6);
 
-    // Movement
-    let mx = 0;
-    let my = 0;
+    // Smooth velocity-based movement (WASD + Arrow Keys) with acceleration & friction
     if (player.dashTimer > 0) {
       player.dashTimer -= dt;
-      mx = player.dashDx * 640;
-      my = player.dashDy * 640;
+      player.vx = player.dashDx * 640;
+      player.vy = player.dashDy * 640;
       if (Math.random() < 0.7) {
         world.particles.push({
           x: player.x + rand(-6, 6),
@@ -935,24 +942,42 @@
       if (input.keys.has("KeyA") || input.keys.has("ArrowLeft")) ix -= 1;
       if (input.keys.has("KeyD") || input.keys.has("ArrowRight")) ix += 1;
 
+      const speedMul = player.inWater ? 0.66 : 1.0;
       if (ix !== 0 || iy !== 0) {
         const len = Math.hypot(ix, iy);
         ix /= len;
         iy /= len;
-        const speedMul = player.inWater ? 0.66 : 1.0;
-        mx = ix * player.speed * speedMul;
-        my = iy * player.speed * speedMul;
-        player.bob += dt * 11;
+        const targetVx = ix * player.speed * speedMul;
+        const targetVy = iy * player.speed * speedMul;
+        const blend = 1 - Math.exp(-dt * 11.5);
+        player.vx += (targetVx - player.vx) * blend;
+        player.vy += (targetVy - player.vy) * blend;
+
         if (!input.mouseMoved) {
-          player.aim = Math.atan2(iy, ix);
+          const targetAim = Math.atan2(iy, ix);
+          player.aim += angleDiff(targetAim, player.aim) * Math.min(1, dt * 12);
+        }
+      } else {
+        const damping = Math.exp(-dt * 10.5);
+        player.vx *= damping;
+        player.vy *= damping;
+        if (Math.hypot(player.vx, player.vy) < 4) {
+          player.vx = 0;
+          player.vy = 0;
         }
       }
     }
 
+    const curSpeed = Math.hypot(player.vx, player.vy);
+    player.speedRatio = clamp(curSpeed / player.speed, 0, 1.4);
+    if (curSpeed > 8) {
+      player.bob += dt * (4 + player.speedRatio * 9);
+    }
+
     const oldX = player.x;
     const oldY = player.y;
-    player.x = clamp(player.x + mx * dt, 34, world.cfg.worldW - 34);
-    player.y = clamp(player.y + my * dt, 34, world.cfg.worldH - 34);
+    player.x = clamp(player.x + player.vx * dt, 34, world.cfg.worldW - 34);
+    player.y = clamp(player.y + player.vy * dt, 34, world.cfg.worldH - 34);
 
     // Resolve obstacle collisions
     for (const ob of world.obstacles) {
@@ -1793,10 +1818,27 @@
         ctx.restore();
       }
 
-      // Explorer body
+      // Explorer body (animated stride boots + forward lean + swaying antenna)
+      const stride = Math.sin(player.bob) * 5.2 * Math.min(1, player.speedRatio);
+      const lean = Math.min(2.6, player.speedRatio * 2.2);
+      const antSway = Math.sin(player.bob * 0.8 + now * 2.2) * (1.2 + player.speedRatio * 2.6);
+
       ctx.save();
-      ctx.translate(player.x, player.y + bobY);
+      ctx.translate(player.x, player.y + bobY * Math.min(1, player.speedRatio));
       ctx.rotate(player.aim);
+
+      // Animated boots
+      ctx.fillStyle = "#18282e";
+      ctx.beginPath();
+      ctx.ellipse(-2 + stride, -7, 5, 3.2, 0, 0, Math.PI * 2);
+      ctx.ellipse(-2 - stride, 7, 5, 3.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Shoulders / jacket
+      ctx.fillStyle = "#2d4c52";
+      ctx.beginPath();
+      ctx.ellipse(lean * 0.5, 0, 9.5, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
 
       // Radio backpack
       ctx.fillStyle = "#263b42";
@@ -1805,35 +1847,35 @@
       ctx.fillRect(-14, -8, 8, 16);
       ctx.strokeRect(-14, -8, 8, 16);
 
-      // Antenna mast
+      // Antenna mast with swaying amber tip
       ctx.strokeStyle = "#e6f7f2";
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(-10, -6);
-      ctx.lineTo(-18, -14);
+      ctx.lineTo(-18, -14 + antSway);
       ctx.stroke();
       ctx.fillStyle = "#f7b955";
       ctx.beginPath();
-      ctx.arc(-18, -14, 2.2, 0, Math.PI * 2);
+      ctx.arc(-18, -14 + antSway, 2.2, 0, Math.PI * 2);
       ctx.fill();
 
       // Coat / helmet
       ctx.fillStyle = player.hurtTimer > 0 ? "#ff5c72" : "#e8f3f0";
       ctx.beginPath();
-      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.arc(lean, 0, 11.5, 0, Math.PI * 2);
       ctx.fill();
 
       // Visor
       ctx.fillStyle = "#0e2930";
       ctx.beginPath();
-      ctx.arc(4, 0, 6.5, -Math.PI * 0.42, Math.PI * 0.42);
+      ctx.arc(4 + lean, 0, 6.2, -Math.PI * 0.42, Math.PI * 0.42);
       ctx.fill();
 
       // Handheld dish
       ctx.strokeStyle = "#4df0b8";
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(14, 0, 7, -Math.PI * 0.45, Math.PI * 0.45);
+      ctx.arc(14 + lean, 0, 7, -Math.PI * 0.45, Math.PI * 0.45);
       ctx.stroke();
       ctx.restore();
     }
