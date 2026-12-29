@@ -72,21 +72,25 @@
       beacons: 3,
       cells: 5,
       anomalies: 2,
-      trees: 68,
-      rocks: 26,
+      trees: 112,
+      rocks: 34,
       lakes: 3,
       palette: {
-        groundA: "#10211f",
-        groundB: "#152b27",
-        grid: "rgba(96, 180, 152, 0.06)",
+        groundA: "#0d1f1b",
+        groundB: "#173026",
+        pathEdge: "#2d2419",
+        pathFill: "#4a3b2a",
+        pathInner: "#5e4c36",
+        grid: "rgba(96, 180, 152, 0.045)",
         water: "#0c2e38",
         waterEdge: "rgba(89, 213, 255, 0.28)",
-        treeDark: "#0b1c17",
-        treeMid: "#193b2f",
-        treeLight: "#285846",
-        rock: "#2d3c3b",
-        rockHi: "#485d5a",
-        ambient: "rgba(4, 14, 14, 0.56)",
+        treeDark: "#091813",
+        treeMid: "#183e2f",
+        treeLight: "#2e644a",
+        rock: "#334241",
+        rockHi: "#566b68",
+        moss: "#346e48",
+        ambient: "rgba(4, 14, 13, 0.54)",
         firefly: "#86ffcb",
       },
       logs: [
@@ -356,6 +360,7 @@
     const obstacles = [];
     const lakes = [];
     const beacons = [];
+    const paths = [];
     const cells = [];
     const anomalies = [];
     const fireflies = [];
@@ -365,6 +370,61 @@
     const footsteps = [];
 
     const tower = { x: cx, y: cy, r: 42, active: false, pulse: 0 };
+
+    // Helper: distance from point to any polyline path segment
+    function distToPathPoint(px, py, pts) {
+      let best = Infinity;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const ax = pts[i].x, ay = pts[i].y;
+        const bx = pts[i + 1].x, by = pts[i + 1].y;
+        const dx = bx - ax, dy = by - ay;
+        const lenSq = dx * dx + dy * dy;
+        const t = lenSq > 0 ? clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0, 1) : 0;
+        const d = dist(px, py, ax + dx * t, ay + dy * t);
+        if (d < best) best = d;
+      }
+      return best;
+    }
+
+    function isClearOfPaths(x, y, pad) {
+      for (const p of paths) {
+        if (distToPathPoint(x, y, p.pts) < p.width * 0.5 + pad) return false;
+      }
+      return true;
+    }
+
+    function makeWindingPath(sx, sy, ex, ey, width, hidden = false) {
+      const pts = [];
+      const steps = 14;
+      const ang = Math.atan2(ey - sy, ex - sx);
+      const perpX = -Math.sin(ang);
+      const perpY = Math.cos(ang);
+      const waveA = rand(38, 86) * (Math.random() < 0.5 ? -1 : 1);
+      const waveB = rand(22, 48) * (Math.random() < 0.5 ? -1 : 1);
+      const stopT = hidden ? 0.72 : 1.0; // hidden trail fades out before the secret grove
+      for (let i = 0; i <= steps; i++) {
+        const t = (i / steps) * stopT;
+        const env = Math.sin(t * Math.PI);
+        const offset = (Math.sin(t * Math.PI * 2) * waveA + Math.sin(t * Math.PI * 4) * waveB) * env;
+        pts.push({
+          x: sx + (ex - sx) * t + perpX * offset,
+          y: sy + (ey - sy) * t + perpY * offset,
+        });
+      }
+      // Scatter a few small pebbles along the edges
+      const pebbles = [];
+      for (let i = 1; i < pts.length - 1; i++) {
+        if (Math.random() < 0.65) {
+          const side = Math.random() < 0.5 ? -1 : 1;
+          pebbles.push({
+            x: pts[i].x + perpX * side * (width * 0.42 + rand(-4, 6)),
+            y: pts[i].y + perpY * side * (width * 0.42 + rand(-4, 6)),
+            r: rand(2.2, 4.4),
+          });
+        }
+      }
+      return { pts, width, pebbles, hidden };
+    }
 
     // Lakes (soft slow-down / visual landmarks, non-blocking edges avoided for spawn)
     for (let i = 0; i < cfg.lakes; i++) {
@@ -411,19 +471,24 @@
       usedFreqs.push(freq);
 
       const logPair = cfg.logs[i] || [`NODE-${i + 1}`, "Encrypted signal decoded."];
+      const isHidden = i === cfg.beacons - 1; // last beacon is tucked in a secret rocky grove
       beacons.push({
         x: bx,
         y: by,
         r: 22,
         freq,
-        callsign: logPair[0],
-        log: logPair[1],
+        callsign: isHidden ? `${logPair[0]} [HIDDEN]` : logPair[0],
+        log: isHidden ? `Hidden signal found in the grove! ${logPair[1]}` : logPair[1],
+        isHidden,
         decoded: false,
         progress: 0,
         revealed: 0, // fades when pinged
         discovered: false,
         phase: rand(0, Math.PI * 2),
       });
+
+      // Carve a winding dirt path from the central tower toward each beacon
+      paths.push(makeWindingPath(cx, cy, bx, by, isHidden ? 38 : 48, isHidden));
     }
 
     // Power cells
@@ -441,6 +506,25 @@
       cells.push({ x: px, y: py, r: 14, taken: false, phase: rand(0, Math.PI * 2) });
     }
 
+    // Secret rocky pine grove around the hidden beacon (leaves a walk-in gap facing the path)
+    const hiddenBeacon = beacons.find((b) => b.isHidden);
+    if (hiddenBeacon) {
+      const gapAng = Math.atan2(cy - hiddenBeacon.y, cx - hiddenBeacon.x);
+      for (let k = 0; k < 7; k++) {
+        const a = gapAng + 0.55 + (k / 6) * (Math.PI * 2 - 1.1);
+        const gx = hiddenBeacon.x + Math.cos(a) * (k % 2 === 0 ? 74 : 86);
+        const gy = hiddenBeacon.y + Math.sin(a) * (k % 2 === 0 ? 74 : 86);
+        if (k % 2 === 0) {
+          const verts = [];
+          const count = 6 + Math.floor(Math.random() * 2);
+          for (let j = 0; j < count; j++) verts.push({ a: (j / count) * Math.PI * 2, m: rand(0.78, 1.12) });
+          obstacles.push({ kind: "rock", x: gx, y: gy, r: rand(19, 25), verts, mossy: true });
+        } else {
+          obstacles.push({ kind: "tree", x: gx, y: gy, r: 21, canopy: 40, sway: rand(0, 6.28), pine: true });
+        }
+      }
+    }
+
     // Obstacles: rocks
     for (let i = 0; i < cfg.rocks; i++) {
       let rx, ry, rr;
@@ -453,7 +537,8 @@
       } while (
         tries < 40 &&
         (dist(rx, ry, cx, cy) < 155 ||
-          !isClearOf(beacons, rx, ry, rr + 62) ||
+          !isClearOfPaths(rx, ry, rr + 16) ||
+          !isClearOf(beacons, rx, ry, rr + 64) ||
           !isClearOf(cells, rx, ry, rr + 38) ||
           !isClearOf(lakes, rx, ry, rr + 14) ||
           !isClearOf(obstacles, rx, ry, rr + 22))
@@ -465,7 +550,7 @@
           const a = (k / count) * Math.PI * 2;
           verts.push({ a, m: rand(0.76, 1.12) });
         }
-        obstacles.push({ kind: "rock", x: rx, y: ry, r: rr, verts });
+        obstacles.push({ kind: "rock", x: rx, y: ry, r: rr, verts, mossy: Math.random() < 0.72 });
       }
     }
 
@@ -479,15 +564,24 @@
         tr = rand(16, 26);
         tries++;
       } while (
-        tries < 40 &&
+        tries < 45 &&
         (dist(tx, ty, cx, cy) < 155 ||
+          !isClearOfPaths(tx, ty, tr + 14) ||
           !isClearOf(beacons, tx, ty, tr + 66) ||
           !isClearOf(cells, tx, ty, tr + 40) ||
           !isClearOf(lakes, tx, ty, tr + 16) ||
-          !isClearOf(obstacles, tx, ty, tr + 26))
+          !isClearOf(obstacles, tx, ty, tr + 24))
       );
-      if (tries < 40) {
-        obstacles.push({ kind: "tree", x: tx, y: ty, r: tr, canopy: tr * rand(1.45, 1.9), sway: rand(0, 6.28) });
+      if (tries < 45) {
+        obstacles.push({
+          kind: "tree",
+          x: tx,
+          y: ty,
+          r: tr,
+          canopy: tr * rand(1.5, 1.95),
+          sway: rand(0, 6.28),
+          pine: index === 0 || index === 2 || Math.random() < 0.5,
+        });
       }
     }
 
@@ -561,6 +655,7 @@
       obstacles,
       lakes,
       beacons,
+      paths,
       cells,
       anomalies,
       fireflies,
@@ -1001,7 +1096,7 @@
         if (b.progress >= 1) {
           b.decoded = true;
           state.totalDecoded += 1;
-          state.score += fDiff <= 0.8 ? 350 : 250;
+          state.score += b.isHidden ? 500 : fDiff <= 0.8 ? 350 : 250;
           player.battery = Math.min(100, player.battery + 18);
           state.shake = Math.max(state.shake, 5.5);
           audio.decodeComplete();
@@ -1360,6 +1455,60 @@
     ctx.lineWidth = 4;
     ctx.strokeRect(12, 12, world.cfg.worldW - 24, world.cfg.worldH - 24);
 
+    // Winding dirt forest paths
+    const pathEdge = pal.pathEdge || "#2b2319";
+    const pathFill = pal.pathFill || "#443728";
+    const pathInner = pal.pathInner || "#574734";
+    for (const p of world.paths) {
+      if (p.pts.length < 2) continue;
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.globalAlpha = p.hidden ? 0.58 : 0.92;
+
+      const tracePath = () => {
+        ctx.beginPath();
+        ctx.moveTo(p.pts[0].x, p.pts[0].y);
+        for (let i = 1; i < p.pts.length - 1; i++) {
+          const mx = (p.pts[i].x + p.pts[i + 1].x) * 0.5;
+          const my = (p.pts[i].y + p.pts[i + 1].y) * 0.5;
+          ctx.quadraticCurveTo(p.pts[i].x, p.pts[i].y, mx, my);
+        }
+        const last = p.pts[p.pts.length - 1];
+        ctx.lineTo(last.x, last.y);
+      };
+
+      // Outer mossy dirt border
+      ctx.strokeStyle = pathEdge;
+      ctx.lineWidth = p.width + 12;
+      tracePath();
+      ctx.stroke();
+
+      // Main compacted dirt trail
+      ctx.strokeStyle = pathFill;
+      ctx.lineWidth = p.width;
+      tracePath();
+      ctx.stroke();
+
+      // Sun-worn center track
+      ctx.strokeStyle = pathInner;
+      ctx.lineWidth = p.width * 0.42;
+      ctx.setLineDash([16, 14]);
+      tracePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Trail edge pebbles
+      ctx.fillStyle = pal.rockHi || "#566b68";
+      ctx.globalAlpha = p.hidden ? 0.35 : 0.5;
+      for (const pb of p.pebbles) {
+        ctx.beginPath();
+        ctx.arc(pb.x, pb.y, pb.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     // Lakes
     const now = performance.now() * 0.001;
     for (const lk of world.lakes) {
@@ -1454,7 +1603,12 @@
     for (const b of world.beacons) {
       const pulse = (Math.sin(b.phase) + 1) * 0.5;
       const dToPlayer = dist(player.x, player.y, b.x, b.y);
-      const visibleStrength = b.decoded ? 1 : clamp(Math.max(b.revealed > 0 ? 1 : 0, 1 - dToPlayer / 420), 0.18, 1);
+      const isRevealedHidden = !b.isHidden || b.decoded || b.revealed > 0 || dToPlayer < 190;
+      const visibleStrength = b.decoded
+        ? 1
+        : isRevealedHidden
+          ? clamp(Math.max(b.revealed > 0 ? 1 : 0, 1 - dToPlayer / 420), 0.22, 1)
+          : 0.14;
 
       // Soft ground pad
       ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
@@ -1493,7 +1647,7 @@
       ctx.fill();
 
       ctx.fillStyle = "#182428";
-      ctx.strokeStyle = b.decoded ? "#4df0b8" : "#f7b955";
+      ctx.strokeStyle = b.decoded ? "#4df0b8" : b.isHidden && !isRevealedHidden ? "#5d7a69" : "#f7b955";
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       ctx.arc(b.x, b.y, 16, 0, Math.PI * 2);
@@ -1504,7 +1658,7 @@
       ctx.save();
       ctx.translate(b.x, b.y);
       ctx.rotate(now * (b.decoded ? 2.2 : 1.1) + b.phase);
-      ctx.strokeStyle = b.decoded ? "#b7ffe6" : "#ffd88a";
+      ctx.strokeStyle = b.decoded ? "#b7ffe6" : b.isHidden && !isRevealedHidden ? "#8fb19e" : "#ffd88a";
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.moveTo(-10, 0);
@@ -1512,12 +1666,30 @@
       ctx.stroke();
       ctx.restore();
 
+      // Low bush camouflage over hidden beacon until pinged or approached
+      if (b.isHidden && !b.decoded && !isRevealedHidden) {
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.fillStyle = pal.treeMid;
+        ctx.beginPath();
+        ctx.arc(b.x - 10, b.y + 4, 15, 0, Math.PI * 2);
+        ctx.arc(b.x + 11, b.y - 3, 14, 0, Math.PI * 2);
+        ctx.arc(b.x + 2, b.y + 10, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       // Frequency label when close or pinged
-      if (b.decoded || b.revealed > 0 || dToPlayer < 260) {
+      if (b.decoded || b.revealed > 0 || (isRevealedHidden && dToPlayer < 260)) {
         ctx.font = "700 11px Consolas, monospace";
         ctx.textAlign = "center";
         ctx.fillStyle = b.decoded ? "#4df0b8" : "#f7b955";
-        ctx.fillText(b.decoded ? `${b.callsign} ✓` : `${b.freq.toFixed(1)} MHz`, b.x, b.y - 30);
+        const label = b.decoded
+          ? `${b.callsign} ✓`
+          : b.isHidden
+            ? `HIDDEN · ${b.freq.toFixed(1)} MHz`
+            : `${b.freq.toFixed(1)} MHz`;
+        ctx.fillText(label, b.x, b.y - 30);
       }
     }
 
@@ -1689,6 +1861,46 @@
         ctx.strokeStyle = pal.rockHi;
         ctx.lineWidth = 1.8;
         ctx.stroke();
+
+        // Highlight facet
+        ctx.fillStyle = "rgba(255, 255, 255, 0.08)";
+        ctx.beginPath();
+        ctx.ellipse(ob.x - ob.r * 0.22, ob.y - ob.r * 0.22, ob.r * 0.42, ob.r * 0.26, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Soft moss patch on forest boulders
+        if (ob.mossy && pal.moss) {
+          ctx.fillStyle = pal.moss;
+          ctx.globalAlpha = 0.78;
+          ctx.beginPath();
+          ctx.arc(ob.x - ob.r * 0.25, ob.y - ob.r * 0.34, ob.r * 0.34, Math.PI * 0.85, Math.PI * 2.05);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+      } else if (ob.pine) {
+        // Multi-tiered star-shaped pine tree canopy
+        const sw = Math.sin(now * 1.3 + ob.sway) * 2.6;
+        const drawPineTier = (cxT, cyT, outerR, innerR, points, rot, color) => {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          for (let i = 0; i < points * 2; i++) {
+            const a = rot + (i / (points * 2)) * Math.PI * 2;
+            const r = i % 2 === 0 ? outerR : innerR;
+            const px = cxT + Math.cos(a) * r;
+            const py = cyT + Math.sin(a) * r;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+        };
+        drawPineTier(ob.x + sw * 0.3, ob.y, ob.canopy * 0.86, ob.canopy * 0.48, 8, ob.sway, pal.treeDark);
+        drawPineTier(ob.x + sw * 0.7 - 1.5, ob.y - 3, ob.canopy * 0.64, ob.canopy * 0.36, 7, ob.sway + 0.4, pal.treeMid);
+        drawPineTier(ob.x + sw - 3, ob.y - 6, ob.canopy * 0.38, ob.canopy * 0.2, 6, ob.sway + 0.9, pal.treeLight);
+        ctx.fillStyle = "rgba(180, 255, 220, 0.16)";
+        ctx.beginPath();
+        ctx.arc(ob.x + sw - 4, ob.y - 7, ob.canopy * 0.14, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         const sw = Math.sin(now * 1.4 + ob.sway) * 2.5;
         ctx.fillStyle = pal.treeDark;
@@ -1805,6 +2017,20 @@
     for (const key of world.explored) {
       const [gx, gy] = key.split(",").map(Number);
       ctx.fillRect(x + gx * world.gridSize * sx, y + gy * world.gridSize * sy, world.gridSize * sx + 1, world.gridSize * sy + 1);
+    }
+
+    // Forest trails on minimap
+    ctx.strokeStyle = "rgba(210, 178, 128, 0.36)";
+    ctx.lineWidth = 2;
+    ctx.lineCap = "round";
+    for (const p of world.paths) {
+      if (p.hidden || p.pts.length < 2) continue;
+      ctx.beginPath();
+      ctx.moveTo(x + p.pts[0].x * sx, y + p.pts[0].y * sy);
+      for (let i = 1; i < p.pts.length; i++) {
+        ctx.lineTo(x + p.pts[i].x * sx, y + p.pts[i].y * sy);
+      }
+      ctx.stroke();
     }
 
     // Tower
