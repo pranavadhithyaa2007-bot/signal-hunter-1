@@ -27,6 +27,9 @@
   const dialNeedleEl = document.getElementById("dial-needle");
   const dialGhostsEl = document.getElementById("dial-ghosts");
   const strengthDbEl = document.getElementById("strength-db");
+  const strengthPctEl = document.getElementById("strength-pct");
+  const signalTrendEl = document.getElementById("signal-trend");
+  const signalMeterSegs = Array.from(document.querySelectorAll("#signal-meter .meter-seg"));
   const bearingTxtEl = document.getElementById("bearing-txt");
 
   const toastEl = document.getElementById("transmission-toast");
@@ -647,6 +650,8 @@
       hurtTimer: 0,
       stepDist: 0,
       bestSignal: 0,
+      prevSignal: 0,
+      signalTrend: 0,
       bestFreqDiff: 99,
       bestBearing: 0,
       bestBeacon: null,
@@ -1151,6 +1156,8 @@
       }
     }
 
+    player.signalTrend = bestSignal - (player.prevSignal || 0);
+    player.prevSignal = player.prevSignal + (bestSignal - player.prevSignal) * Math.min(1, dt * 3.5);
     player.bestSignal = bestSignal;
     player.bestBeacon = bestBeacon;
     player.bestFreqDiff = bestFreqDiff;
@@ -1364,6 +1371,37 @@
       freqLockBadgeEl.textContent = "SCANNING";
       strengthDbEl.textContent = "-94 dBm";
       bearingTxtEl.textContent = "---°";
+    }
+
+    const sigVal = player.bestBeacon ? clamp(player.bestSignal, 0, 1) : world.tower.active ? 1 : 0;
+    const sigPct = Math.round(sigVal * 100);
+    const activeCount = Math.round(sigVal * signalMeterSegs.length);
+    const levelClass = sigVal >= 0.72 ? "high" : sigVal >= 0.36 ? "mid" : "low";
+    strengthPctEl.textContent = `${sigPct}%`;
+    strengthPctEl.style.color = sigVal >= 0.72 ? "#4df0b8" : sigVal >= 0.36 ? "#f7b955" : "#59d5ff";
+    signalMeterSegs.forEach((seg, i) => {
+      seg.className = "meter-seg";
+      if (i < activeCount) seg.classList.add("active", levelClass);
+    });
+
+    signalTrendEl.className = "signal-trend";
+    if (!player.bestBeacon) {
+      signalTrendEl.textContent = world.tower.active ? "TOWER SIGNAL" : "NO SIGNAL";
+      if (world.tower.active) signalTrendEl.classList.add("hot");
+    } else if (player.signalTrend > 0.008) {
+      signalTrendEl.textContent = "▲ WARMER";
+      signalTrendEl.classList.add("hot");
+    } else if (player.signalTrend < -0.008) {
+      signalTrendEl.textContent = "▼ COLDER";
+      signalTrendEl.classList.add("cold");
+    } else if (sigVal >= 0.72) {
+      signalTrendEl.textContent = "● STRONG";
+      signalTrendEl.classList.add("hot");
+    } else if (sigVal >= 0.32) {
+      signalTrendEl.textContent = "● DETECTED";
+      signalTrendEl.classList.add("warm");
+    } else {
+      signalTrendEl.textContent = "SEARCHING";
     }
 
     drawScope();
@@ -1877,7 +1915,41 @@
       ctx.beginPath();
       ctx.arc(14 + lean, 0, 7, -Math.PI * 0.45, Math.PI * 0.45);
       ctx.stroke();
+
+      // Pulsing signal wave arcs from dish scaled by signal strength
+      if (player.bestBeacon && player.bestSignal > 0.14) {
+        const waveCol = player.bestSignal >= 0.72 ? "77, 240, 184" : player.bestSignal >= 0.36 ? "247, 185, 85" : "89, 213, 255";
+        const wavePulse = (now * (1.8 + player.bestSignal * 3.2)) % 1;
+        ctx.strokeStyle = `rgba(${waveCol}, ${(1 - wavePulse) * (0.35 + player.bestSignal * 0.5)})`;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(16 + lean, 0, 8 + wavePulse * (12 + player.bestSignal * 16), -0.65, 0.65);
+        ctx.stroke();
+      }
       ctx.restore();
+
+      // Diegetic floating signal percentage bar directly under the explorer
+      if (player.bestBeacon && player.bestSignal > 0.08) {
+        const sigPct = Math.round(clamp(player.bestSignal, 0, 1) * 100);
+        const barW = 36;
+        const bx = player.x - barW / 2;
+        const by = player.y + 24;
+        const col = player.bestSignal >= 0.72 ? "#4df0b8" : player.bestSignal >= 0.36 ? "#f7b955" : "#59d5ff";
+        ctx.save();
+        ctx.fillStyle = "rgba(5, 14, 17, 0.78)";
+        ctx.beginPath();
+        ctx.roundRect(bx - 3, by - 2, barW + 6, 8, 4);
+        ctx.fill();
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, Math.max(2, barW * clamp(player.bestSignal, 0, 1)), 4, 2);
+        ctx.fill();
+        ctx.font = "700 9px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillStyle = col;
+        ctx.fillText(`${sigPct}%`, player.x, by + 16);
+        ctx.restore();
+      }
     }
 
     // Obstacles (rocks & trees drawn above player feet)

@@ -60,6 +60,25 @@
         </div>
         <div class="tuner-hint">[Q/E] or Scroll to Tune &nbsp;•&nbsp; [SPACE] Ping</div>
       </div>
+      <div class="detector-meter-wrap">
+        <div class="meter-head">
+          <span>SIGNAL</span>
+          <span id="strength-pct" class="meter-pct">0%</span>
+        </div>
+        <div id="signal-meter" class="signal-meter" aria-label="Radio signal strength meter">
+          <span class="meter-seg"></span>
+          <span class="meter-seg"></span>
+          <span class="meter-seg"></span>
+          <span class="meter-seg"></span>
+          <span class="meter-seg"></span>
+          <span class="meter-seg"></span>
+          <span class="meter-seg"></span>
+          <span class="meter-seg"></span>
+          <span class="meter-seg"></span>
+          <span class="meter-seg"></span>
+        </div>
+        <div id="signal-trend" class="signal-trend">SEARCHING</div>
+      </div>
       <div class="tuner-scope-wrap">
         <canvas id="scopeCanvas" width="180" height="58"></canvas>
         <div class="scope-meta">
