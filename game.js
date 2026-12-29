@@ -1141,6 +1141,16 @@
         if (Math.abs(d - p.r) < 28 && !p.echoed.has(b)) {
           p.echoed.add(b);
           b.revealed = 4.2;
+          if (!b.discovered && b.isHidden) {
+            state.score += 100;
+            spawnParticles(b.x, b.y, 18, "#f7b955", 40, 150, 0.7);
+            showToast(
+              "TRANSMITTER DETECTED",
+              `${b.freq.toFixed(1)} MHz // +100 PTS`,
+              "Ping echoed off a hidden field transmitter in the forest grove!",
+              3.8
+            );
+          }
           b.discovered = true;
           const freqMatch = Math.max(0, 1 - Math.abs(b.freq - player.freq) / 5);
           audio.echo(freqMatch);
@@ -1183,6 +1193,21 @@
 
       const d = dist(player.x, player.y, b.x, b.y);
       const zone = getSignalZone(d);
+
+      // One-time visual discovery when walking up to the hidden forest transmitter
+      if (b.isHidden && !b.discovered && d < 175) {
+        b.discovered = true;
+        b.revealed = 4.5;
+        state.score += 100;
+        audio.pickup();
+        spawnParticles(b.x, b.y, 22, "#f7b955", 35, 160, 0.75);
+        showToast(
+          "HIDDEN TRANSMITTER FOUND",
+          `${b.freq.toFixed(1)} MHz // +100 PTS`,
+          "You uncovered the camouflaged radio transmitter! Move closer to decode it.",
+          4.2
+        );
+      }
       const ang = Math.atan2(b.y - player.y, b.x - player.x);
       const aimFactor = Math.max(0, Math.cos(angleDiff(player.aim, ang))); // 0..1
       const distFactor = clamp(1 - d / 1250, 0.08, 1);
@@ -1855,7 +1880,7 @@
     for (const b of world.beacons) {
       const pulse = (Math.sin(b.phase) + 1) * 0.5;
       const dToPlayer = dist(player.x, player.y, b.x, b.y);
-      const isRevealedHidden = !b.isHidden || b.decoded || b.revealed > 0 || dToPlayer < 190;
+      const isRevealedHidden = !b.isHidden || b.discovered || b.decoded || b.revealed > 0 || dToPlayer < 175;
       const visibleStrength = b.decoded
         ? 1
         : isRevealedHidden
@@ -1888,7 +1913,7 @@
         ctx.stroke();
       }
 
-      // Beacon body
+      // Beacon glow
       const glowColor = b.decoded ? "rgba(77, 240, 184, 0.45)" : `rgba(247, 185, 85, ${0.42 * visibleStrength})`;
       const g = ctx.createRadialGradient(b.x, b.y, 4, b.x, b.y, 44);
       g.addColorStop(0, glowColor);
@@ -1898,35 +1923,86 @@
       ctx.arc(b.x, b.y, 44, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = "#182428";
-      ctx.strokeStyle = b.decoded ? "#4df0b8" : b.isHidden && !isRevealedHidden ? "#5d7a69" : "#f7b955";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, 16, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      if (b.isHidden) {
+        // Detailed vintage field radio transmitter station
+        ctx.save();
+        ctx.translate(b.x, b.y);
 
-      // Rotating dish bar
-      ctx.save();
-      ctx.translate(b.x, b.y);
-      ctx.rotate(now * (b.decoded ? 2.2 : 1.1) + b.phase);
-      ctx.strokeStyle = b.decoded ? "#b7ffe6" : b.isHidden && !isRevealedHidden ? "#8fb19e" : "#ffd88a";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-10, 0);
-      ctx.lineTo(10, 0);
-      ctx.stroke();
-      ctx.restore();
+        // Coiled ground cable
+        ctx.strokeStyle = "rgba(38, 48, 46, 0.9)";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-18, 12);
+        ctx.bezierCurveTo(-24, 2, -8, -16, 4, -14);
+        ctx.stroke();
 
-      // Low bush camouflage over hidden beacon until pinged or approached
+        // Olive weathered steel transmitter crate
+        ctx.fillStyle = "#2b3831";
+        ctx.strokeStyle = b.decoded ? "#4df0b8" : isRevealedHidden ? "#f7b955" : "#5a7060";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-16, -12, 32, 24, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing frequency meter window
+        ctx.fillStyle = "#081718";
+        ctx.fillRect(-11, -7, 14, 9);
+        ctx.fillStyle = b.decoded ? "#4df0b8" : "#f7b955";
+        ctx.fillRect(-9, -4, 4 + Math.sin(now * 6) * 2.5, 3);
+
+        // Tuning knobs
+        ctx.fillStyle = "#9fb3a6";
+        ctx.beginPath();
+        ctx.arc(9, -4, 2.2, 0, Math.PI * 2);
+        ctx.arc(9, 4, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tripod antenna mast with blinking beacon LED
+        ctx.strokeStyle = "#cfdcd4";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-10, 10);
+        ctx.lineTo(-20, -24);
+        ctx.stroke();
+        const blinkOn = Math.sin(now * 7) > 0;
+        ctx.fillStyle = b.decoded ? "#4df0b8" : blinkOn ? "#ff5c72" : "#f7b955";
+        ctx.beginPath();
+        ctx.arc(-20, -24, blinkOn ? 3.8 : 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      } else {
+        ctx.fillStyle = "#182428";
+        ctx.strokeStyle = b.decoded ? "#4df0b8" : "#f7b955";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Rotating dish bar
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(now * (b.decoded ? 2.2 : 1.1) + b.phase);
+        ctx.strokeStyle = b.decoded ? "#b7ffe6" : "#ffd88a";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-10, 0);
+        ctx.lineTo(10, 0);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Low bush camouflage over hidden transmitter until pinged or approached
       if (b.isHidden && !b.decoded && !isRevealedHidden) {
         ctx.save();
-        ctx.globalAlpha = 0.72;
+        ctx.globalAlpha = 0.84;
         ctx.fillStyle = pal.treeMid;
         ctx.beginPath();
-        ctx.arc(b.x - 10, b.y + 4, 15, 0, Math.PI * 2);
-        ctx.arc(b.x + 11, b.y - 3, 14, 0, Math.PI * 2);
-        ctx.arc(b.x + 2, b.y + 10, 12, 0, Math.PI * 2);
+        ctx.arc(b.x - 10, b.y + 4, 16, 0, Math.PI * 2);
+        ctx.arc(b.x + 11, b.y - 3, 15, 0, Math.PI * 2);
+        ctx.arc(b.x + 2, b.y + 10, 14, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
