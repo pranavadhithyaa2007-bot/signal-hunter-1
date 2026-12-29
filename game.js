@@ -73,6 +73,19 @@
   const FREQ_MAX = 108.0;
   const FREQ_STEP = 0.2;
 
+  const SIGNAL_ZONES = {
+    weak: { radius: 420, label: "WEAK ZONE", color: "89, 213, 255", hex: "#59d5ff" },
+    medium: { radius: 255, label: "MEDIUM ZONE", color: "247, 185, 85", hex: "#f7b955" },
+    strong: { radius: 120, label: "STRONG ZONE", color: "77, 240, 184", hex: "#4df0b8" },
+  };
+
+  function getSignalZone(d) {
+    if (d <= SIGNAL_ZONES.strong.radius) return "STRONG";
+    if (d <= SIGNAL_ZONES.medium.radius) return "MEDIUM";
+    if (d <= SIGNAL_ZONES.weak.radius) return "WEAK";
+    return "NONE";
+  }
+
   const SECTORS = [
     {
       code: "SECTOR 01",
@@ -1105,6 +1118,8 @@
     let bestBeacon = null;
     let bestFreqDiff = 99;
     let bestBearing = 0;
+    let bestZone = "NONE";
+    let bestDist = Infinity;
 
     for (const b of world.beacons) {
       b.phase += dt * 2.5;
@@ -1112,18 +1127,26 @@
       if (b.decoded) continue;
 
       const d = dist(player.x, player.y, b.x, b.y);
+      const zone = getSignalZone(d);
       const ang = Math.atan2(b.y - player.y, b.x - player.x);
       const aimFactor = Math.max(0, Math.cos(angleDiff(player.aim, ang))); // 0..1
       const distFactor = clamp(1 - d / 1250, 0.08, 1);
       const fDiff = Math.abs(b.freq - player.freq);
       const freqFactor = fDiff <= 0.6 ? 1 : clamp(1 - (fDiff - 0.6) / 6.5, 0.06, 1);
 
-      const sig = distFactor * (0.35 + 0.65 * aimFactor) * (0.28 + 0.72 * freqFactor);
+      let sig = distFactor * (0.35 + 0.65 * aimFactor) * (0.28 + 0.72 * freqFactor);
+      // Distance-based signal zone floors so stepping inward unmistakably boosts strength
+      if (zone === "STRONG") sig = Math.max(sig, 0.8 + 0.16 * aimFactor);
+      else if (zone === "MEDIUM") sig = Math.max(sig, 0.5 + 0.18 * aimFactor);
+      else if (zone === "WEAK") sig = Math.max(sig, 0.22 + 0.12 * aimFactor);
+
       if (sig > bestSignal) {
         bestSignal = sig;
         bestBeacon = b;
         bestFreqDiff = fDiff;
         bestBearing = ang;
+        bestZone = zone;
+        bestDist = d;
       }
 
       // Close enough to decode automatically (faster when tuned!)
@@ -1164,12 +1187,31 @@
       }
     }
 
+    const prevZone = player.signalZone || "NONE";
     player.signalTrend = bestSignal - (player.prevSignal || 0);
     player.prevSignal = player.prevSignal + (bestSignal - player.prevSignal) * Math.min(1, dt * 3.5);
     player.bestSignal = bestSignal;
     player.bestBeacon = bestBeacon;
     player.bestFreqDiff = bestFreqDiff;
     player.bestBearing = bestBearing;
+    player.signalZone = bestZone;
+
+    // Gentle feedback when entering a stronger signal zone
+    const rank = { NONE: 0, WEAK: 1, MEDIUM: 2, STRONG: 3 };
+    if (bestBeacon && rank[bestZone] > rank[prevZone] && state.sectorTime > 1.2) {
+      const zInfo = SIGNAL_ZONES[bestZone.toLowerCase()];
+      audio.tone(bestZone === "STRONG" ? 880 : bestZone === "MEDIUM" ? 660 : 480, 0.14, "sine", 0.06);
+      if (bestZone === "STRONG" || bestZone === "MEDIUM") {
+        showToast(
+          zInfo.label,
+          `DISTANCE: ~${Math.round(bestDist / 6)}m`,
+          bestZone === "STRONG"
+            ? "Strong carrier detected! Hold position to decode."
+            : "Medium signal zone — keep moving inward toward the source.",
+          2.2
+        );
+      }
+    }
 
     // Subtle proximity beep when strongly locked on
     audio.beepCooldown -= dt;
@@ -1396,20 +1438,22 @@
     if (!player.bestBeacon) {
       signalTrendEl.textContent = world.tower.active ? "TOWER SIGNAL" : "NO SIGNAL";
       if (world.tower.active) signalTrendEl.classList.add("hot");
+    } else if (player.signalZone === "STRONG") {
+      signalTrendEl.textContent = "● STRONG ZONE";
+      signalTrendEl.classList.add("hot");
+    } else if (player.signalZone === "MEDIUM") {
+      signalTrendEl.textContent = player.signalTrend > 0.008 ? "▲ MED ZONE" : "● MED ZONE";
+      signalTrendEl.classList.add("warm");
+    } else if (player.signalZone === "WEAK") {
+      signalTrendEl.textContent = player.signalTrend > 0.008 ? "▲ WEAK ZONE" : "● WEAK ZONE";
     } else if (player.signalTrend > 0.008) {
       signalTrendEl.textContent = "▲ WARMER";
       signalTrendEl.classList.add("hot");
     } else if (player.signalTrend < -0.008) {
       signalTrendEl.textContent = "▼ COLDER";
       signalTrendEl.classList.add("cold");
-    } else if (sigVal >= 0.72) {
-      signalTrendEl.textContent = "● STRONG";
-      signalTrendEl.classList.add("hot");
-    } else if (sigVal >= 0.32) {
-      signalTrendEl.textContent = "● DETECTED";
-      signalTrendEl.classList.add("warm");
     } else {
-      signalTrendEl.textContent = "SEARCHING";
+      signalTrendEl.textContent = "OUT OF RANGE";
     }
 
     // Top-center Compass Indicator — guides toward the hidden radio signal (or tower when armed)
@@ -1715,6 +1759,41 @@
 
       ctx.fillStyle = "#4df0b8";
       ctx.fillRect(c.x - 4, c.y - 3 + bob, 8, 6);
+    }
+
+    // Signal Beacons + Concentric Weak / Medium / Strong Signal Zones
+    for (const b of world.beacons) {
+      if (b.decoded) continue;
+      const dToPlayer = dist(player.x, player.y, b.x, b.y);
+      const zoneAlpha = b.isHidden && b.revealed <= 0 && dToPlayer > SIGNAL_ZONES.weak.radius + 40
+        ? 0.04
+        : clamp(Math.max(b.revealed > 0 ? 0.95 : 0, 1 - dToPlayer / 780), 0.12, 0.9);
+      const activeZone = getSignalZone(dToPlayer);
+
+      const drawZone = (zKey, zInfo, dash) => {
+        const isCurrent = activeZone === zKey;
+        ctx.save();
+        ctx.fillStyle = `rgba(${zInfo.color}, ${(isCurrent ? 0.09 : 0.025) * zoneAlpha})`;
+        ctx.strokeStyle = `rgba(${zInfo.color}, ${(isCurrent ? 0.55 : 0.22) * zoneAlpha})`;
+        ctx.lineWidth = isCurrent ? 2 : 1.25;
+        ctx.setLineDash(dash);
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, zInfo.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (zoneAlpha > 0.22 && (isCurrent || b.revealed > 0)) {
+          ctx.font = "700 9px Consolas, monospace";
+          ctx.textAlign = "center";
+          ctx.fillStyle = `rgba(${zInfo.color}, ${clamp(zoneAlpha * 0.9, 0.2, 0.85)})`;
+          ctx.fillText(zKey, b.x, b.y - zInfo.radius + 13);
+        }
+        ctx.restore();
+      };
+
+      drawZone("WEAK", SIGNAL_ZONES.weak, [10, 10]);
+      drawZone("MEDIUM", SIGNAL_ZONES.medium, [7, 7]);
+      drawZone("STRONG", SIGNAL_ZONES.strong, [4, 4]);
     }
 
     // Signal Beacons
