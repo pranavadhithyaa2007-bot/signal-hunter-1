@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Signal Hunter — 2D Radio Adventure</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="gameCanvas" aria-label="Signal Hunter 2D game canvas"></canvas>
+
+    <!-- Top-left minimal HUD -->
+    <div id="hud-top-left" class="hud-panel hidden">
+      <div class="sector-row">
+        <span id="sector-badge" class="badge">SECTOR 01</span>
+        <span id="sector-name" class="sector-name">Pine Relay Basin</span>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">PWR</span>
+        <div class="bar-track">
+          <div id="battery-bar" class="bar-fill battery"></div>
+        </div>
+        <span id="battery-val" class="stat-val">100%</span>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">SIG</span>
+        <div id="signal-dots" class="signal-dots"></div>
+        <span id="signal-count" class="stat-val">0/3</span>
+      </div>
+    </div>
+
+    <!-- Top-right controls / audio / score -->
+    <div id="hud-top-right" class="hud-panel hidden">
+      <div class="score-box">
+        <span class="stat-label">SCORE</span>
+        <span id="score-val" class="score-val">0000</span>
+      </div>
+      <div class="hud-actions">
+        <button id="btn-mute" class="icon-btn" title="Toggle Audio (M)">SFX ON</button>
+        <button id="btn-pause" class="icon-btn" title="Pause (P)">PAUSE</button>
+      </div>
+    </div>
+
+    <!-- Bottom-center Radio Tuner / Oscilloscope -->
+    <div id="hud-tuner" class="hud-panel tuner-panel hidden">
+      <div class="tuner-left">
+        <div class="tuner-heading">
+          <span>TUNER</span>
+          <span id="freq-lock-badge" class="lock-pill">SCANNING</span>
+        </div>
+        <div class="freq-readout">
+          <span id="freq-val">95.0</span>
+          <span class="freq-unit">MHz</span>
+        </div>
+        <div class="freq-dial">
+          <div class="dial-ticks"></div>
+          <div id="dial-ghosts" class="dial-ghosts"></div>
+          <div id="dial-needle" class="dial-needle"></div>
+        </div>
+        <div class="tuner-hint">[Q/E] or Scroll to Tune &nbsp;•&nbsp; [SPACE] Ping</div>
+      </div>
+      <div class="tuner-scope-wrap">
+        <canvas id="scopeCanvas" width="180" height="58"></canvas>
+        <div class="scope-meta">
+          <span id="strength-db">-92 dBm</span>
+          <span id="bearing-txt">---°</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom-right Controls Key -->
+    <div id="hud-controls" class="hud-mini hidden">
+      <span><kbd>WASD</kbd> Move</span>
+      <span><kbd>SHIFT</kbd> Dash</span>
+      <span><kbd>SPACE</kbd> Ping</span>
+      <span><kbd>Q/E</kbd> Tune</span>
+    </div>
+
+    <!-- Transmission toast when beacon decoded -->
+    <div id="transmission-toast" class="toast hidden">
+      <div class="toast-kicker" id="toast-kicker">TRANSMISSION DECODED</div>
+      <div class="toast-title" id="toast-title">BEACON ALPHA // 92.4 MHz</div>
+      <div class="toast-body" id="toast-body">Old relay battery holding steady. Keep sweeping north.</div>
+    </div>
+
+    <!-- Start Title Overlay -->
+    <div id="overlay-start" class="overlay">
+      <div class="modal-card title-card">
+        <div class="kicker">FIELD UNIT 07 // RECONNAISSANCE</div>
+        <h1 class="game-title">SIGNAL<br /><span>HUNTER</span></h1>
+        <p class="game-subtitle">
+          Sweep the dark wilderness with your directional radio scanner.
+          Tune into lost beacon frequencies, dodge electromagnetic storms,
+          and reactivate the central relay towers.
+        </p>
+        <div class="key-grid">
+          <div class="key-item"><kbd>WASD / Arrows</kbd><span>Move Explorer</span></div>
+          <div class="key-item"><kbd>Mouse Aim</kbd><span>Sweep Dish</span></div>
+          <div class="key-item"><kbd>Q / E / Wheel</kbd><span>Tune Frequency</span></div>
+          <div class="key-item"><kbd>Space / Click</kbd><span>Radar Ping</span></div>
+          <div class="key-item"><kbd>Shift</kbd><span>Quick Dash</span></div>
+          <div class="key-item"><kbd>M / P</kbd><span>Audio / Pause</span></div>
+        </div>
+        <div class="btn-row">
+          <button id="btn-start" class="primary-btn">DEPLOY TO SECTOR 01</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="overlay-pause" class="overlay hidden">
+      <div class="modal-card compact-card">
+        <div class="kicker">SYSTEM STANDBY</div>
+        <h2 class="modal-title">PAUSED</h2>
+        <div class="btn-row">
+          <button id="btn-resume" class="primary-btn">RESUME</button>
+          <button id="btn-restart" class="secondary-btn">RESTART SECTOR</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sector Complete Overlay -->
+    <div id="overlay-sector" class="overlay hidden">
+      <div class="modal-card compact-card">
+        <div class="kicker" id="sector-clear-kicker">UPLINK ESTABLISHED</div>
+        <h2 class="modal-title" id="sector-clear-title">SECTOR 01 CLEAR</h2>
+        <div class="summary-grid" id="sector-summary"></div>
+        <div class="btn-row">
+          <button id="btn-next-sector" class="primary-btn">NEXT SECTOR</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Victory / Game Over Overlay -->
+    <div id="overlay-end" class="overlay hidden">
+      <div class="modal-card compact-card">
+        <div class="kicker" id="end-kicker">SIGNAL LOST</div>
+        <h2 class="modal-title" id="end-title">BATTERY DEPLETED</h2>
+        <p class="game-subtitle" id="end-subtitle">
+          Your scanner powered down before reaching the relay uplink.
+        </p>
+        <div class="summary-grid" id="end-summary"></div>
+        <div class="btn-row">
+          <button id="btn-retry" class="primary-btn">REDEPLOY</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,1866 @@
+(() => {
+  "use strict";
+
+  // ------------------------------------------------------------
+  // DOM References
+  // ------------------------------------------------------------
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+  const scopeCanvas = document.getElementById("scopeCanvas");
+  const scopeCtx = scopeCanvas.getContext("2d");
+
+  const hudTopLeft = document.getElementById("hud-top-left");
+  const hudTopRight = document.getElementById("hud-top-right");
+  const hudTuner = document.getElementById("hud-tuner");
+  const hudControls = document.getElementById("hud-controls");
+
+  const sectorBadgeEl = document.getElementById("sector-badge");
+  const sectorNameEl = document.getElementById("sector-name");
+  const batteryBarEl = document.getElementById("battery-bar");
+  const batteryValEl = document.getElementById("battery-val");
+  const signalDotsEl = document.getElementById("signal-dots");
+  const signalCountEl = document.getElementById("signal-count");
+  const scoreValEl = document.getElementById("score-val");
+
+  const freqValEl = document.getElementById("freq-val");
+  const freqLockBadgeEl = document.getElementById("freq-lock-badge");
+  const dialNeedleEl = document.getElementById("dial-needle");
+  const dialGhostsEl = document.getElementById("dial-ghosts");
+  const strengthDbEl = document.getElementById("strength-db");
+  const bearingTxtEl = document.getElementById("bearing-txt");
+
+  const toastEl = document.getElementById("transmission-toast");
+  const toastKickerEl = document.getElementById("toast-kicker");
+  const toastTitleEl = document.getElementById("toast-title");
+  const toastBodyEl = document.getElementById("toast-body");
+
+  const overlayStart = document.getElementById("overlay-start");
+  const overlayPause = document.getElementById("overlay-pause");
+  const overlaySector = document.getElementById("overlay-sector");
+  const overlayEnd = document.getElementById("overlay-end");
+
+  const btnStart = document.getElementById("btn-start");
+  const btnResume = document.getElementById("btn-resume");
+  const btnRestart = document.getElementById("btn-restart");
+  const btnNextSector = document.getElementById("btn-next-sector");
+  const btnRetry = document.getElementById("btn-retry");
+  const btnMute = document.getElementById("btn-mute");
+  const btnPause = document.getElementById("btn-pause");
+
+  const sectorClearKickerEl = document.getElementById("sector-clear-kicker");
+  const sectorClearTitleEl = document.getElementById("sector-clear-title");
+  const sectorSummaryEl = document.getElementById("sector-summary");
+
+  const endKickerEl = document.getElementById("end-kicker");
+  const endTitleEl = document.getElementById("end-title");
+  const endSubtitleEl = document.getElementById("end-subtitle");
+  const endSummaryEl = document.getElementById("end-summary");
+
+  // ------------------------------------------------------------
+  // Constants & Sector Definitions
+  // ------------------------------------------------------------
+  const FREQ_MIN = 88.0;
+  const FREQ_MAX = 108.0;
+  const FREQ_STEP = 0.2;
+
+  const SECTORS = [
+    {
+      code: "SECTOR 01",
+      name: "Pine Relay Basin",
+      worldW: 2100,
+      worldH: 1500,
+      beacons: 3,
+      cells: 5,
+      anomalies: 2,
+      trees: 68,
+      rocks: 26,
+      lakes: 3,
+      palette: {
+        groundA: "#10211f",
+        groundB: "#152b27",
+        grid: "rgba(96, 180, 152, 0.06)",
+        water: "#0c2e38",
+        waterEdge: "rgba(89, 213, 255, 0.28)",
+        treeDark: "#0b1c17",
+        treeMid: "#193b2f",
+        treeLight: "#285846",
+        rock: "#2d3c3b",
+        rockHi: "#485d5a",
+        ambient: "rgba(4, 14, 14, 0.56)",
+        firefly: "#86ffcb",
+      },
+      logs: [
+        ["ALPHA", "Relay mast online. Weather front moving east."],
+        ["BRAVO", "Supply crate left near the twin boulders."],
+        ["CHARLIE", "Final uplink armed — return to the central tower."],
+      ],
+    },
+    {
+      code: "SECTOR 02",
+      name: "Sunken Dune Array",
+      worldW: 2300,
+      worldH: 1650,
+      beacons: 4,
+      cells: 6,
+      anomalies: 4,
+      trees: 32,
+      rocks: 42,
+      lakes: 2,
+      palette: {
+        groundA: "#221a14",
+        groundB: "#2d2219",
+        grid: "rgba(247, 185, 85, 0.055)",
+        water: "#132e35",
+        waterEdge: "rgba(96, 200, 215, 0.25)",
+        treeDark: "#241b12",
+        treeMid: "#3c3220",
+        treeLight: "#5b4a2f",
+        rock: "#4d3d31",
+        rockHi: "#705947",
+        ambient: "rgba(18, 10, 6, 0.56)",
+        firefly: "#ffd384",
+      },
+      logs: [
+        ["DELTA", "Solar array half-buried. Static surges growing."],
+        ["ECHO", "Do not drift into the crimson storm cells."],
+        ["FOXTROT", "Old surveyor camp confirmed safe to cross."],
+        ["GOLF", "All desert dishes aligned. Tower link active."],
+      ],
+    },
+    {
+      code: "SECTOR 03",
+      name: "Aurora Permafrost",
+      worldW: 2500,
+      worldH: 1800,
+      beacons: 5,
+      cells: 7,
+      anomalies: 6,
+      trees: 54,
+      rocks: 34,
+      lakes: 4,
+      palette: {
+        groundA: "#101b27",
+        groundB: "#162535",
+        grid: "rgba(115, 210, 255, 0.065)",
+        water: "#0a2236",
+        waterEdge: "rgba(130, 224, 255, 0.35)",
+        treeDark: "#0c1824",
+        treeMid: "#1e384e",
+        treeLight: "#365f7a",
+        rock: "#334457",
+        rockHi: "#56708a",
+        ambient: "rgba(5, 11, 22, 0.58)",
+        firefly: "#8ee6ff",
+      },
+      logs: [
+        ["HOTEL", "Sub-zero wind. Radio propagation is crystal clear."],
+        ["INDIA", "Ionospheric interference peaking near the lakes."],
+        ["JULIET", "Backup generator holding at 62%."],
+        ["KILO", "Deep-space carrier wave detected above the ridge."],
+        ["LIMA", "Network restored. Central tower ready for extraction."],
+      ],
+    },
+  ];
+
+  // ------------------------------------------------------------
+  // Procedural Web Audio Engine
+  // ------------------------------------------------------------
+  const audio = {
+    ctx: null,
+    muted: false,
+    staticGain: null,
+    beepCooldown: 0,
+    init() {
+      if (this.ctx) {
+        if (this.ctx.state === "suspended") this.ctx.resume();
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+
+      // Subtle continuous radio static hiss
+      const bufferSize = this.ctx.sampleRate * 2;
+      const noiseBuf = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * 0.25;
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = noiseBuf;
+      src.loop = true;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = 1400;
+      filter.Q.value = 0.8;
+
+      this.staticGain = this.ctx.createGain();
+      this.staticGain.gain.value = 0;
+
+      src.connect(filter);
+      filter.connect(this.staticGain);
+      this.staticGain.connect(this.ctx.destination);
+      src.start();
+    },
+    setStatic(level) {
+      if (!this.ctx || !this.staticGain) return;
+      const target = this.muted || state.mode !== "playing" ? 0 : Math.min(0.035, Math.max(0, level * 0.035));
+      this.staticGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
+    },
+    tone(freq, dur, type = "sine", vol = 0.08, slideTo = null) {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo !== null) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), now + dur);
+      }
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(vol, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    },
+    ping() {
+      this.tone(540, 0.32, "sine", 0.11, 1180);
+      this.tone(270, 0.45, "triangle", 0.05, 590);
+    },
+    echo(strength) {
+      this.tone(680 + strength * 380, 0.18, "sine", 0.05 + strength * 0.05);
+    },
+    tuneTick(locked) {
+      this.tone(locked ? 980 : 320, 0.045, locked ? "sine" : "triangle", locked ? 0.055 : 0.025);
+    },
+    pickup() {
+      this.tone(520, 0.12, "triangle", 0.09, 780);
+      setTimeout(() => this.tone(780, 0.18, "sine", 0.09, 1040), 70);
+    },
+    decodeComplete() {
+      const notes = [440, 554.37, 659.25, 880];
+      notes.forEach((n, i) => {
+        setTimeout(() => this.tone(n, 0.28, "triangle", 0.09), i * 80);
+      });
+    },
+    damage() {
+      this.tone(150, 0.24, "sawtooth", 0.08, 65);
+    },
+    dash() {
+      this.tone(360, 0.14, "triangle", 0.055, 130);
+    },
+    towerReady() {
+      const notes = [392, 523.25, 659.25, 783.99];
+      notes.forEach((n, i) => {
+        setTimeout(() => this.tone(n, 0.4, "sine", 0.1), i * 110);
+      });
+    },
+  };
+
+  // ------------------------------------------------------------
+  // Game State
+  // ------------------------------------------------------------
+  const state = {
+    mode: "title", // title | playing | paused | sector_clear | game_over | victory
+    sectorIndex: 0,
+    score: 0,
+    totalDecoded: 0,
+    timeElapsed: 0,
+    sectorTime: 0,
+    pingsUsed: 0,
+    shake: 0,
+    toastTimer: 0,
+    lastFrame: 0,
+    viewW: window.innerWidth,
+    viewH: window.innerHeight,
+    dpr: Math.min(window.devicePixelRatio || 1, 2),
+  };
+
+  const input = {
+    keys: new Set(),
+    mouseX: window.innerWidth / 2,
+    mouseY: window.innerHeight / 2,
+    mouseMoved: false,
+  };
+
+  let world = null;
+  let player = null;
+  let cam = { x: 0, y: 0 };
+
+  // ------------------------------------------------------------
+  // Utility Helpers
+  // ------------------------------------------------------------
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const dist = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay);
+  const rand = (min, max) => min + Math.random() * (max - min);
+
+  function angleDiff(a, b) {
+    let d = a - b;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
+  function resize() {
+    state.viewW = window.innerWidth;
+    state.viewH = window.innerHeight;
+    state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(state.viewW * state.dpr);
+    canvas.height = Math.floor(state.viewH * state.dpr);
+    ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  function showToast(kicker, title, body, duration = 4.2) {
+    toastKickerEl.textContent = kicker;
+    toastTitleEl.textContent = title;
+    toastBodyEl.textContent = body;
+    toastEl.classList.remove("hidden");
+    state.toastTimer = duration;
+  }
+
+  function hideOverlays() {
+    overlayStart.classList.add("hidden");
+    overlayPause.classList.add("hidden");
+    overlaySector.classList.add("hidden");
+    overlayEnd.classList.add("hidden");
+  }
+
+  function setHudVisible(visible) {
+    const fn = visible ? "remove" : "add";
+    hudTopLeft.classList[fn]("hidden");
+    hudTopRight.classList[fn]("hidden");
+    hudTuner.classList[fn]("hidden");
+    hudControls.classList[fn]("hidden");
+  }
+
+  // ------------------------------------------------------------
+  // World Generation
+  // ------------------------------------------------------------
+  function isClearOf(list, x, y, pad) {
+    for (const item of list) {
+      if (dist(x, y, item.x, item.y) < item.r + pad) return false;
+    }
+    return true;
+  }
+
+  function buildSector(index) {
+    const cfg = SECTORS[index];
+    const cx = cfg.worldW / 2;
+    const cy = cfg.worldH / 2;
+
+    const obstacles = [];
+    const lakes = [];
+    const beacons = [];
+    const cells = [];
+    const anomalies = [];
+    const fireflies = [];
+    const tufts = [];
+    const pings = [];
+    const particles = [];
+    const footsteps = [];
+
+    const tower = { x: cx, y: cy, r: 42, active: false, pulse: 0 };
+
+    // Lakes (soft slow-down / visual landmarks, non-blocking edges avoided for spawn)
+    for (let i = 0; i < cfg.lakes; i++) {
+      let lx, ly, lr;
+      let tries = 0;
+      do {
+        lx = rand(220, cfg.worldW - 220);
+        ly = rand(220, cfg.worldH - 220);
+        lr = rand(75, 130);
+        tries++;
+      } while (
+        tries < 40 &&
+        (dist(lx, ly, cx, cy) < lr + 200 || !isClearOf(lakes, lx, ly, lr + 80))
+      );
+      lakes.push({ x: lx, y: ly, r: lr, wobble: rand(0, Math.PI * 2) });
+    }
+
+    // Generate Beacons around distinct angular sectors so exploration feels deliberate
+    const usedFreqs = [];
+    for (let i = 0; i < cfg.beacons; i++) {
+      const baseAngle = (i / cfg.beacons) * Math.PI * 2 + rand(-0.32, 0.32);
+      const radius = rand(Math.min(cfg.worldW, cfg.worldH) * 0.28, Math.min(cfg.worldW, cfg.worldH) * 0.42);
+      let bx = clamp(cx + Math.cos(baseAngle) * radius, 170, cfg.worldW - 170);
+      let by = clamp(cy + Math.sin(baseAngle) * radius, 170, cfg.worldH - 170);
+
+      // Push out of lakes
+      for (const lake of lakes) {
+        const d = dist(bx, by, lake.x, lake.y);
+        if (d < lake.r + 75) {
+          const ang = Math.atan2(by - lake.y, bx - lake.x);
+          bx = clamp(lake.x + Math.cos(ang) * (lake.r + 95), 160, cfg.worldW - 160);
+          by = clamp(lake.y + Math.sin(ang) * (lake.r + 95), 160, cfg.worldH - 160);
+        }
+      }
+
+      // Unique frequency spaced by at least 2.2 MHz
+      let freq = 90;
+      let ftries = 0;
+      do {
+        freq = Math.round(rand(FREQ_MIN + 1.0, FREQ_MAX - 1.0) / FREQ_STEP) * FREQ_STEP;
+        freq = Number(freq.toFixed(1));
+        ftries++;
+      } while (ftries < 60 && usedFreqs.some((f) => Math.abs(f - freq) < 2.2));
+      usedFreqs.push(freq);
+
+      const logPair = cfg.logs[i] || [`NODE-${i + 1}`, "Encrypted signal decoded."];
+      beacons.push({
+        x: bx,
+        y: by,
+        r: 22,
+        freq,
+        callsign: logPair[0],
+        log: logPair[1],
+        decoded: false,
+        progress: 0,
+        revealed: 0, // fades when pinged
+        discovered: false,
+        phase: rand(0, Math.PI * 2),
+      });
+    }
+
+    // Power cells
+    for (let i = 0; i < cfg.cells; i++) {
+      let px, py;
+      let tries = 0;
+      do {
+        px = rand(140, cfg.worldW - 140);
+        py = rand(140, cfg.worldH - 140);
+        tries++;
+      } while (
+        tries < 40 &&
+        (dist(px, py, cx, cy) < 130 || !isClearOf(lakes, px, py, 36) || !isClearOf(beacons, px, py, 60))
+      );
+      cells.push({ x: px, y: py, r: 14, taken: false, phase: rand(0, Math.PI * 2) });
+    }
+
+    // Obstacles: rocks
+    for (let i = 0; i < cfg.rocks; i++) {
+      let rx, ry, rr;
+      let tries = 0;
+      do {
+        rx = rand(90, cfg.worldW - 90);
+        ry = rand(90, cfg.worldH - 90);
+        rr = rand(18, 34);
+        tries++;
+      } while (
+        tries < 40 &&
+        (dist(rx, ry, cx, cy) < 155 ||
+          !isClearOf(beacons, rx, ry, rr + 62) ||
+          !isClearOf(cells, rx, ry, rr + 38) ||
+          !isClearOf(lakes, rx, ry, rr + 14) ||
+          !isClearOf(obstacles, rx, ry, rr + 22))
+      );
+      if (tries < 40) {
+        const verts = [];
+        const count = 6 + Math.floor(Math.random() * 3);
+        for (let k = 0; k < count; k++) {
+          const a = (k / count) * Math.PI * 2;
+          verts.push({ a, m: rand(0.76, 1.12) });
+        }
+        obstacles.push({ kind: "rock", x: rx, y: ry, r: rr, verts });
+      }
+    }
+
+    // Obstacles: trees
+    for (let i = 0; i < cfg.trees; i++) {
+      let tx, ty, tr;
+      let tries = 0;
+      do {
+        tx = rand(70, cfg.worldW - 70);
+        ty = rand(70, cfg.worldH - 70);
+        tr = rand(16, 26);
+        tries++;
+      } while (
+        tries < 40 &&
+        (dist(tx, ty, cx, cy) < 155 ||
+          !isClearOf(beacons, tx, ty, tr + 66) ||
+          !isClearOf(cells, tx, ty, tr + 40) ||
+          !isClearOf(lakes, tx, ty, tr + 16) ||
+          !isClearOf(obstacles, tx, ty, tr + 26))
+      );
+      if (tries < 40) {
+        obstacles.push({ kind: "tree", x: tx, y: ty, r: tr, canopy: tr * rand(1.45, 1.9), sway: rand(0, 6.28) });
+      }
+    }
+
+    // Static anomalies (patrolling EM storms)
+    for (let i = 0; i < cfg.anomalies; i++) {
+      const ang = (i / Math.max(1, cfg.anomalies)) * Math.PI * 2 + rand(-0.4, 0.4);
+      const rad = rand(280, Math.min(cfg.worldW, cfg.worldH) * 0.36);
+      const ax = clamp(cx + Math.cos(ang) * rad, 180, cfg.worldW - 180);
+      const ay = clamp(cy + Math.sin(ang) * rad, 180, cfg.worldH - 180);
+      anomalies.push({
+        x: ax,
+        y: ay,
+        homeX: ax,
+        homeY: ay,
+        vx: rand(-55, 55),
+        vy: rand(-55, 55),
+        r: rand(34, 48),
+        phase: rand(0, Math.PI * 2),
+        patrolR: rand(120, 230),
+        revealed: 0,
+      });
+    }
+
+    // Ambient fireflies & grass tufts
+    for (let i = 0; i < 65; i++) {
+      fireflies.push({
+        x: rand(40, cfg.worldW - 40),
+        y: rand(40, cfg.worldH - 40),
+        vx: rand(-14, 14),
+        vy: rand(-14, 14),
+        phase: rand(0, Math.PI * 2),
+        size: rand(1.4, 2.8),
+      });
+    }
+
+    for (let i = 0; i < 180; i++) {
+      tufts.push({
+        x: rand(20, cfg.worldW - 20),
+        y: rand(20, cfg.worldH - 20),
+        len: rand(6, 12),
+        tilt: rand(-0.35, 0.35),
+      });
+    }
+
+    player = {
+      x: cx,
+      y: cy + 88,
+      r: 14,
+      aim: -Math.PI / 2,
+      speed: 225,
+      battery: 100,
+      freq: 98.0,
+      pingCooldown: 0,
+      dashCooldown: 0,
+      dashTimer: 0,
+      dashDx: 0,
+      dashDy: 0,
+      hurtTimer: 0,
+      stepDist: 0,
+      bestSignal: 0,
+      bestFreqDiff: 99,
+      bestBearing: 0,
+      bestBeacon: null,
+      inWater: false,
+      bob: 0,
+    };
+
+    world = {
+      cfg,
+      tower,
+      obstacles,
+      lakes,
+      beacons,
+      cells,
+      anomalies,
+      fireflies,
+      tufts,
+      pings,
+      particles,
+      footsteps,
+      explored: new Set(),
+      gridSize: 120,
+    };
+
+    cam.x = player.x;
+    cam.y = player.y;
+    state.sectorTime = 0;
+
+    buildSignalDotsUI();
+    updateHud();
+    showToast(cfg.code, cfg.name.toUpperCase(), `Locate and decode ${cfg.beacons} lost beacons to arm the tower.`, 4.2);
+  }
+
+  function buildSignalDotsUI() {
+    signalDotsEl.innerHTML = "";
+    world.beacons.forEach((b, idx) => {
+      const dot = document.createElement("span");
+      dot.className = "sig-dot";
+      dot.id = `sig-dot-${idx}`;
+      signalDotsEl.appendChild(dot);
+    });
+  }
+
+  function spawnParticles(x, y, count, color, speedMin = 40, speedMax = 160, life = 0.7) {
+    for (let i = 0; i < count; i++) {
+      const a = rand(0, Math.PI * 2);
+      const sp = rand(speedMin, speedMax);
+      world.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        r: rand(1.8, 4.2),
+        color,
+        life: rand(life * 0.5, life),
+        maxLife: life,
+      });
+    }
+  }
+
+  // ------------------------------------------------------------
+  // Controls & Actions
+  // ------------------------------------------------------------
+  function adjustFreq(delta) {
+    if (!player || state.mode !== "playing") return;
+    const prev = player.freq;
+    player.freq = clamp(Math.round((player.freq + delta) / FREQ_STEP) * FREQ_STEP, FREQ_MIN, FREQ_MAX);
+    player.freq = Number(player.freq.toFixed(1));
+    if (player.freq !== prev) {
+      const locked = world.beacons.some((b) => !b.decoded && Math.abs(b.freq - player.freq) <= 0.6);
+      audio.tuneTick(locked);
+    }
+  }
+
+  function triggerPing() {
+    if (!player || !world || state.mode !== "playing") return;
+    if (player.pingCooldown > 0 || player.battery < 2) return;
+
+    player.pingCooldown = 0.75;
+    player.battery = Math.max(0, player.battery - 2.2);
+    state.pingsUsed += 1;
+
+    world.pings.push({
+      x: player.x,
+      y: player.y,
+      r: 18,
+      maxR: 680,
+      speed: 520,
+      color: "#4df0b8",
+      echoed: new Set(),
+    });
+    state.shake = Math.max(state.shake, 3.5);
+    audio.ping();
+    spawnParticles(player.x, player.y, 10, "#4df0b8", 40, 120, 0.45);
+  }
+
+  function triggerDash() {
+    if (!player || state.mode !== "playing") return;
+    if (player.dashCooldown > 0 || player.battery < 4) return;
+
+    let dx = 0;
+    let dy = 0;
+    if (input.keys.has("KeyW") || input.keys.has("ArrowUp")) dy -= 1;
+    if (input.keys.has("KeyS") || input.keys.has("ArrowDown")) dy += 1;
+    if (input.keys.has("KeyA") || input.keys.has("ArrowLeft")) dx -= 1;
+    if (input.keys.has("KeyD") || input.keys.has("ArrowRight")) dx += 1;
+
+    if (dx === 0 && dy === 0) {
+      dx = Math.cos(player.aim);
+      dy = Math.sin(player.aim);
+    } else {
+      const len = Math.hypot(dx, dy);
+      dx /= len;
+      dy /= len;
+    }
+
+    player.dashDx = dx;
+    player.dashDy = dy;
+    player.dashTimer = 0.16;
+    player.dashCooldown = 1.05;
+    player.battery = Math.max(0, player.battery - 3.5);
+    audio.dash();
+    spawnParticles(player.x, player.y, 12, "#59d5ff", 50, 140, 0.4);
+  }
+
+  function startGame() {
+    audio.init();
+    state.sectorIndex = 0;
+    state.score = 0;
+    state.totalDecoded = 0;
+    state.timeElapsed = 0;
+    state.pingsUsed = 0;
+    hideOverlays();
+    setHudVisible(true);
+    buildSector(0);
+    state.mode = "playing";
+  }
+
+  function restartSector() {
+    audio.init();
+    hideOverlays();
+    setHudVisible(true);
+    buildSector(state.sectorIndex);
+    state.mode = "playing";
+  }
+
+  function nextSector() {
+    audio.init();
+    if (state.sectorIndex + 1 >= SECTORS.length) {
+      startGame();
+      return;
+    }
+    state.sectorIndex += 1;
+    hideOverlays();
+    setHudVisible(true);
+    buildSector(state.sectorIndex);
+    state.mode = "playing";
+  }
+
+  function togglePause() {
+    if (state.mode === "playing") {
+      state.mode = "paused";
+      overlayPause.classList.remove("hidden");
+      audio.setStatic(0);
+    } else if (state.mode === "paused") {
+      state.mode = "playing";
+      overlayPause.classList.add("hidden");
+    }
+  }
+
+  function toggleMute() {
+    audio.muted = !audio.muted;
+    btnMute.textContent = audio.muted ? "SFX OFF" : "SFX ON";
+    if (audio.muted) audio.setStatic(0);
+  }
+
+  // Event listeners
+  window.addEventListener("keydown", (e) => {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+      e.preventDefault();
+    }
+    input.keys.add(e.code);
+
+    if (e.code === "KeyM") toggleMute();
+    if (e.code === "KeyP" || e.code === "Escape") {
+      if (state.mode === "playing" || state.mode === "paused") togglePause();
+    }
+    if (state.mode === "playing") {
+      if (e.code === "Space") triggerPing();
+      if (e.code === "ShiftLeft" || e.code === "ShiftRight") triggerDash();
+    } else if (state.mode === "title" && e.code === "Enter") {
+      startGame();
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    input.keys.delete(e.code);
+  });
+
+  canvas.addEventListener("mousemove", (e) => {
+    input.mouseX = e.clientX;
+    input.mouseY = e.clientY;
+    input.mouseMoved = true;
+  });
+
+  canvas.addEventListener("mousedown", (e) => {
+    if (e.button === 0 && state.mode === "playing") {
+      audio.init();
+      triggerPing();
+    }
+  });
+
+  window.addEventListener(
+    "wheel",
+    (e) => {
+      if (state.mode !== "playing") return;
+      e.preventDefault();
+      adjustFreq(e.deltaY < 0 ? 0.4 : -0.4);
+    },
+    { passive: false }
+  );
+
+  btnStart.addEventListener("click", startGame);
+  btnResume.addEventListener("click", togglePause);
+  btnRestart.addEventListener("click", restartSector);
+  btnNextSector.addEventListener("click", nextSector);
+  btnRetry.addEventListener("click", () => {
+    if (state.mode === "victory") startGame();
+    else restartSector();
+  });
+  btnMute.addEventListener("click", toggleMute);
+  btnPause.addEventListener("click", togglePause);
+
+  // ------------------------------------------------------------
+  // Update Loop
+  // ------------------------------------------------------------
+  function update(dt) {
+    if (state.mode !== "playing" || !world || !player) {
+      if (state.toastTimer > 0) {
+        state.toastTimer -= dt;
+        if (state.toastTimer <= 0) toastEl.classList.add("hidden");
+      }
+      return;
+    }
+
+    state.timeElapsed += dt;
+    state.sectorTime += dt;
+    if (state.toastTimer > 0) {
+      state.toastTimer -= dt;
+      if (state.toastTimer <= 0) toastEl.classList.add("hidden");
+    }
+
+    // Continuous frequency tuning with Q / E
+    if (input.keys.has("KeyQ")) adjustFreq(-dt * 7.5);
+    if (input.keys.has("KeyE")) adjustFreq(dt * 7.5);
+
+    // Cooldowns
+    player.pingCooldown = Math.max(0, player.pingCooldown - dt);
+    player.dashCooldown = Math.max(0, player.dashCooldown - dt);
+    player.hurtTimer = Math.max(0, player.hurtTimer - dt);
+    state.shake = Math.max(0, state.shake - dt * 22);
+
+    // Check water
+    player.inWater = world.lakes.some((lk) => dist(player.x, player.y, lk.x, lk.y) < lk.r - 6);
+
+    // Movement
+    let mx = 0;
+    let my = 0;
+    if (player.dashTimer > 0) {
+      player.dashTimer -= dt;
+      mx = player.dashDx * 640;
+      my = player.dashDy * 640;
+      if (Math.random() < 0.7) {
+        world.particles.push({
+          x: player.x + rand(-6, 6),
+          y: player.y + rand(-6, 6),
+          vx: -player.dashDx * 40,
+          vy: -player.dashDy * 40,
+          r: rand(2, 4),
+          color: "#59d5ff",
+          life: 0.25,
+          maxLife: 0.25,
+        });
+      }
+    } else {
+      let ix = 0;
+      let iy = 0;
+      if (input.keys.has("KeyW") || input.keys.has("ArrowUp")) iy -= 1;
+      if (input.keys.has("KeyS") || input.keys.has("ArrowDown")) iy += 1;
+      if (input.keys.has("KeyA") || input.keys.has("ArrowLeft")) ix -= 1;
+      if (input.keys.has("KeyD") || input.keys.has("ArrowRight")) ix += 1;
+
+      if (ix !== 0 || iy !== 0) {
+        const len = Math.hypot(ix, iy);
+        ix /= len;
+        iy /= len;
+        const speedMul = player.inWater ? 0.66 : 1.0;
+        mx = ix * player.speed * speedMul;
+        my = iy * player.speed * speedMul;
+        player.bob += dt * 11;
+        if (!input.mouseMoved) {
+          player.aim = Math.atan2(iy, ix);
+        }
+      }
+    }
+
+    const oldX = player.x;
+    const oldY = player.y;
+    player.x = clamp(player.x + mx * dt, 34, world.cfg.worldW - 34);
+    player.y = clamp(player.y + my * dt, 34, world.cfg.worldH - 34);
+
+    // Resolve obstacle collisions
+    for (const ob of world.obstacles) {
+      const d = dist(player.x, player.y, ob.x, ob.y);
+      const minD = player.r + ob.r * (ob.kind === "tree" ? 0.72 : 0.92);
+      if (d < minD && d > 0.001) {
+        const push = minD - d;
+        player.x += ((player.x - ob.x) / d) * push;
+        player.y += ((player.y - ob.y) / d) * push;
+      }
+    }
+
+    // Tower collision
+    {
+      const t = world.tower;
+      const d = dist(player.x, player.y, t.x, t.y);
+      const minD = player.r + 22;
+      if (d < minD && d > 0.001 && !t.active) {
+        const push = minD - d;
+        player.x += ((player.x - t.x) / d) * push;
+        player.y += ((player.y - t.y) / d) * push;
+      }
+    }
+
+    // Footsteps trail
+    const moved = dist(oldX, oldY, player.x, player.y);
+    player.stepDist += moved;
+    if (player.stepDist > 22) {
+      player.stepDist = 0;
+      world.footsteps.push({ x: player.x, y: player.y + 8, life: 5.5, maxLife: 5.5 });
+      if (world.footsteps.length > 60) world.footsteps.shift();
+    }
+
+    // Aim toward mouse in world space
+    if (input.mouseMoved) {
+      const wx = cam.x + (input.mouseX - state.viewW / 2);
+      const wy = cam.y + (input.mouseY - state.viewH / 2);
+      player.aim = Math.atan2(wy - player.y, wx - player.x);
+    }
+
+    // Mark explored minimap cells
+    const gx = Math.floor(player.x / world.gridSize);
+    const gy = Math.floor(player.y / world.gridSize);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        world.explored.add(`${gx + dx},${gy + dy}`);
+      }
+    }
+
+    // Passive battery drain (slower near central tower)
+    const nearTower = dist(player.x, player.y, world.tower.x, world.tower.y) < 110;
+    if (nearTower) {
+      player.battery = Math.min(100, player.battery + dt * 9.0);
+    } else {
+      player.battery = Math.max(0, player.battery - dt * 0.58);
+    }
+
+    // Power cell pickups
+    for (const c of world.cells) {
+      if (c.taken) continue;
+      c.phase += dt * 3;
+      if (dist(player.x, player.y, c.x, c.y) < player.r + c.r + 6) {
+        c.taken = true;
+        player.battery = Math.min(100, player.battery + 30);
+        state.score += 75;
+        audio.pickup();
+        spawnParticles(c.x, c.y, 16, "#4df0b8", 40, 150, 0.55);
+        showToast("POWER CELL", "+30% BATTERY", "Scanner capacitors recharged.", 2.1);
+      }
+    }
+
+    // Update pings & check echo bounces
+    for (let i = world.pings.length - 1; i >= 0; i--) {
+      const p = world.pings[i];
+      p.r += p.speed * dt;
+
+      for (const b of world.beacons) {
+        if (b.decoded) continue;
+        const d = dist(p.x, p.y, b.x, b.y);
+        if (Math.abs(d - p.r) < 28 && !p.echoed.has(b)) {
+          p.echoed.add(b);
+          b.revealed = 4.2;
+          b.discovered = true;
+          const freqMatch = Math.max(0, 1 - Math.abs(b.freq - player.freq) / 5);
+          audio.echo(freqMatch);
+          world.pings.push({
+            x: b.x,
+            y: b.y,
+            r: 8,
+            maxR: 130,
+            speed: 220,
+            color: "#f7b955",
+            echoed: new Set(),
+            isEcho: true,
+          });
+        }
+      }
+
+      for (const an of world.anomalies) {
+        const d = dist(p.x, p.y, an.x, an.y);
+        if (Math.abs(d - p.r) < 24 && !p.echoed.has(an)) {
+          p.echoed.add(an);
+          an.revealed = 3.5;
+        }
+      }
+
+      if (p.r >= p.maxR) world.pings.splice(i, 1);
+    }
+
+    // Update beacons & compute scanner telemetry
+    let bestSignal = 0;
+    let bestBeacon = null;
+    let bestFreqDiff = 99;
+    let bestBearing = 0;
+
+    for (const b of world.beacons) {
+      b.phase += dt * 2.5;
+      b.revealed = Math.max(0, b.revealed - dt);
+      if (b.decoded) continue;
+
+      const d = dist(player.x, player.y, b.x, b.y);
+      const ang = Math.atan2(b.y - player.y, b.x - player.x);
+      const aimFactor = Math.max(0, Math.cos(angleDiff(player.aim, ang))); // 0..1
+      const distFactor = clamp(1 - d / 1250, 0.08, 1);
+      const fDiff = Math.abs(b.freq - player.freq);
+      const freqFactor = fDiff <= 0.6 ? 1 : clamp(1 - (fDiff - 0.6) / 6.5, 0.06, 1);
+
+      const sig = distFactor * (0.35 + 0.65 * aimFactor) * (0.28 + 0.72 * freqFactor);
+      if (sig > bestSignal) {
+        bestSignal = sig;
+        bestBeacon = b;
+        bestFreqDiff = fDiff;
+        bestBearing = ang;
+      }
+
+      // Close enough to decode automatically (faster when tuned!)
+      if (d < 92) {
+        b.discovered = true;
+        const rate = fDiff <= 0.8 ? 0.68 : fDiff <= 2.2 ? 0.36 : 0.16;
+        b.progress = Math.min(1, b.progress + dt * rate);
+        if (b.progress >= 1) {
+          b.decoded = true;
+          state.totalDecoded += 1;
+          state.score += fDiff <= 0.8 ? 350 : 250;
+          player.battery = Math.min(100, player.battery + 18);
+          state.shake = Math.max(state.shake, 5.5);
+          audio.decodeComplete();
+          spawnParticles(b.x, b.y, 34, "#4df0b8", 55, 220, 0.9);
+          spawnParticles(b.x, b.y, 18, "#f7b955", 35, 160, 0.75);
+          showToast(
+            `BEACON ${b.callsign} DECODED`,
+            `${b.freq.toFixed(1)} MHz // +18% PWR`,
+            b.log,
+            4.8
+          );
+
+          const allDecoded = world.beacons.every((bn) => bn.decoded);
+          if (allDecoded) {
+            world.tower.active = true;
+            audio.towerReady();
+            showToast(
+              "CENTRAL RELAY ARMED",
+              "RETURN TO EXTRACTION TOWER",
+              "All beacons decoded. Follow the emerald uplink beam home.",
+              5.2
+            );
+          }
+        }
+      } else {
+        b.progress = Math.max(0, b.progress - dt * 0.25);
+      }
+    }
+
+    player.bestSignal = bestSignal;
+    player.bestBeacon = bestBeacon;
+    player.bestFreqDiff = bestFreqDiff;
+    player.bestBearing = bestBearing;
+
+    // Subtle proximity beep when strongly locked on
+    audio.beepCooldown -= dt;
+    if (bestBeacon && bestSignal > 0.55 && audio.beepCooldown <= 0) {
+      audio.beepCooldown = clamp(1.15 - bestSignal * 0.85, 0.22, 1.0);
+      audio.tone(520 + bestSignal * 520, 0.06, "sine", 0.03 + bestSignal * 0.025);
+    }
+    audio.setStatic(bestBeacon ? clamp(1 - bestSignal * 0.85, 0.12, 1) : 0.2);
+
+    // Anomalies (patrolling static storms)
+    for (const an of world.anomalies) {
+      an.phase += dt * 4.2;
+      an.revealed = Math.max(0, an.revealed - dt);
+      an.x += an.vx * dt;
+      an.y += an.vy * dt;
+
+      const hd = dist(an.x, an.y, an.homeX, an.homeY);
+      if (hd > an.patrolR) {
+        const back = Math.atan2(an.homeY - an.y, an.homeX - an.x);
+        an.vx += Math.cos(back) * 80 * dt;
+        an.vy += Math.sin(back) * 80 * dt;
+      }
+      const sp = Math.hypot(an.vx, an.vy);
+      if (sp > 78) {
+        an.vx = (an.vx / sp) * 78;
+        an.vy = (an.vy / sp) * 78;
+      }
+
+      const pd = dist(player.x, player.y, an.x, an.y);
+      if (pd < player.r + an.r && player.dashTimer <= 0) {
+        player.battery = Math.max(0, player.battery - dt * 19);
+        if (player.hurtTimer <= 0) {
+          player.hurtTimer = 0.45;
+          state.shake = Math.max(state.shake, 7);
+          audio.damage();
+          spawnParticles(player.x, player.y, 10, "#ff5c72", 40, 140, 0.4);
+        }
+      }
+    }
+
+    // Tower extraction check
+    world.tower.pulse += dt * 3;
+    if (world.tower.active && dist(player.x, player.y, world.tower.x, world.tower.y) < 58) {
+      state.score += Math.round(player.battery * 4) + 500;
+      audio.decodeComplete();
+      if (state.sectorIndex + 1 >= SECTORS.length) {
+        state.mode = "victory";
+        audio.setStatic(0);
+        openEndOverlay(true);
+      } else {
+        state.mode = "sector_clear";
+        audio.setStatic(0);
+        openSectorClearOverlay();
+      }
+      return;
+    }
+
+    // Battery depleted check
+    if (player.battery <= 0) {
+      state.mode = "game_over";
+      audio.setStatic(0);
+      openEndOverlay(false);
+      return;
+    }
+
+    // Ambient fireflies
+    for (const f of world.fireflies) {
+      f.phase += dt * 2.2;
+      f.x += (f.vx + Math.sin(f.phase) * 8) * dt;
+      f.y += (f.vy + Math.cos(f.phase * 0.8) * 8) * dt;
+      if (f.x < 20) f.x = world.cfg.worldW - 20;
+      if (f.x > world.cfg.worldW - 20) f.x = 20;
+      if (f.y < 20) f.y = world.cfg.worldH - 20;
+      if (f.y > world.cfg.worldH - 20) f.y = 20;
+    }
+
+    // Particles
+    for (let i = world.particles.length - 1; i >= 0; i--) {
+      const pt = world.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vx *= 0.94;
+      pt.vy *= 0.94;
+      pt.life -= dt;
+      if (pt.life <= 0) world.particles.splice(i, 1);
+    }
+
+    // Footsteps fade
+    for (let i = world.footsteps.length - 1; i >= 0; i--) {
+      world.footsteps[i].life -= dt;
+      if (world.footsteps[i].life <= 0) world.footsteps.splice(i, 1);
+    }
+
+    // Smooth camera follow with subtle look-ahead
+    const lookX = Math.cos(player.aim) * 42;
+    const lookY = Math.sin(player.aim) * 42;
+    const targetX = clamp(
+      player.x + lookX,
+      Math.min(world.cfg.worldW / 2, state.viewW / 2),
+      Math.max(world.cfg.worldW / 2, world.cfg.worldW - state.viewW / 2)
+    );
+    const targetY = clamp(
+      player.y + lookY,
+      Math.min(world.cfg.worldH / 2, state.viewH / 2),
+      Math.max(world.cfg.worldH / 2, world.cfg.worldH - state.viewH / 2)
+    );
+    cam.x += (targetX - cam.x) * Math.min(1, dt * 6.5);
+    cam.y += (targetY - cam.y) * Math.min(1, dt * 6.5);
+
+    updateHud();
+  }
+
+  function openSectorClearOverlay() {
+    const cfg = SECTORS[state.sectorIndex];
+    sectorClearKickerEl.textContent = "UPLINK ESTABLISHED";
+    sectorClearTitleEl.textContent = `${cfg.code} CLEAR`;
+    sectorSummaryEl.innerHTML = `
+      <div class="summary-cell"><div class="lbl">SECTOR TIME</div><div class="val">${state.sectorTime.toFixed(1)}s</div></div>
+      <div class="summary-cell"><div class="lbl">BATTERY LEFT</div><div class="val">${Math.round(player.battery)}%</div></div>
+      <div class="summary-cell"><div class="lbl">BEACONS</div><div class="val">${cfg.beacons}/${cfg.beacons}</div></div>
+      <div class="summary-cell"><div class="lbl">SCORE</div><div class="val">${state.score}</div></div>
+    `;
+    overlaySector.classList.remove("hidden");
+  }
+
+  function openEndOverlay(victory) {
+    if (victory) {
+      endKickerEl.textContent = "ALL SECTORS ONLINE";
+      endTitleEl.textContent = "NETWORK RESTORED";
+      endSubtitleEl.textContent = "Every lost radio beacon is humming again. Outstanding field work, Unit 07.";
+      btnRetry.textContent = "PLAY AGAIN";
+    } else {
+      endKickerEl.textContent = "SIGNAL LOST";
+      endTitleEl.textContent = "BATTERY DEPLETED";
+      endSubtitleEl.textContent = "Your radio scanner powered down before reaching the relay uplink.";
+      btnRetry.textContent = "REDEPLOY";
+    }
+    endSummaryEl.innerHTML = `
+      <div class="summary-cell"><div class="lbl">FINAL SCORE</div><div class="val">${state.score}</div></div>
+      <div class="summary-cell"><div class="lbl">DECODED</div><div class="val">${state.totalDecoded}</div></div>
+      <div class="summary-cell"><div class="lbl">PINGS SENT</div><div class="val">${state.pingsUsed}</div></div>
+      <div class="summary-cell"><div class="lbl">TOTAL TIME</div><div class="val">${state.timeElapsed.toFixed(1)}s</div></div>
+    `;
+    overlayEnd.classList.remove("hidden");
+  }
+
+  // ------------------------------------------------------------
+  // HUD & Oscilloscope Rendering
+  // ------------------------------------------------------------
+  function updateHud() {
+    if (!world || !player) return;
+    const cfg = world.cfg;
+    sectorBadgeEl.textContent = cfg.code;
+    sectorNameEl.textContent = cfg.name;
+
+    const bat = Math.round(player.battery);
+    batteryBarEl.style.width = `${bat}%`;
+    batteryValEl.textContent = `${bat}%`;
+    batteryBarEl.classList.toggle("warn", bat <= 45 && bat > 20);
+    batteryBarEl.classList.toggle("low", bat <= 20);
+
+    const decodedCount = world.beacons.filter((b) => b.decoded).length;
+    signalCountEl.textContent = `${decodedCount}/${world.beacons.length}`;
+    world.beacons.forEach((b, idx) => {
+      const dot = document.getElementById(`sig-dot-${idx}`);
+      if (dot) dot.classList.toggle("decoded", b.decoded);
+    });
+
+    scoreValEl.textContent = String(state.score).padStart(4, "0");
+
+    // Tuner readout
+    freqValEl.textContent = player.freq.toFixed(1);
+    const pct = ((player.freq - FREQ_MIN) / (FREQ_MAX - FREQ_MIN)) * 100;
+    dialNeedleEl.style.left = `${pct}%`;
+
+    // Show faint amber markers on the frequency dial for discovered/nearby beacons
+    let ghostsHtml = "";
+    for (const b of world.beacons) {
+      if (b.decoded) continue;
+      if (b.discovered || dist(player.x, player.y, b.x, b.y) < 620) {
+        const bpct = ((b.freq - FREQ_MIN) / (FREQ_MAX - FREQ_MIN)) * 100;
+        ghostsHtml += `<span class="dial-ghost" style="left:${bpct}%"></span>`;
+      }
+    }
+    dialGhostsEl.innerHTML = ghostsHtml;
+
+    const fDiff = player.bestFreqDiff;
+    freqLockBadgeEl.className = "lock-pill";
+    if (!player.bestBeacon) {
+      freqLockBadgeEl.textContent = world.tower.active ? "TOWER LIVE" : "CLEAR";
+      freqLockBadgeEl.classList.add("locked");
+      strengthDbEl.textContent = world.tower.active ? "UPLINK" : "00 dBm";
+      bearingTxtEl.textContent = `${((Math.atan2(world.tower.y - player.y, world.tower.x - player.x) * 180) / Math.PI + 360) % 360 | 0}°`;
+    } else if (fDiff <= 0.7 && player.bestSignal > 0.35) {
+      freqLockBadgeEl.textContent = "LOCKED";
+      freqLockBadgeEl.classList.add("locked");
+      const dbm = Math.round(-96 + player.bestSignal * 72);
+      strengthDbEl.textContent = `${dbm} dBm`;
+      bearingTxtEl.textContent = `${(((player.bestBearing * 180) / Math.PI) + 360) % 360 | 0}°`;
+    } else if (player.bestSignal > 0.25) {
+      freqLockBadgeEl.textContent = "CARRIER";
+      freqLockBadgeEl.classList.add("near");
+      const dbm = Math.round(-96 + player.bestSignal * 72);
+      strengthDbEl.textContent = `${dbm} dBm`;
+      bearingTxtEl.textContent = `${(((player.bestBearing * 180) / Math.PI) + 360) % 360 | 0}°`;
+    } else {
+      freqLockBadgeEl.textContent = "SCANNING";
+      strengthDbEl.textContent = "-94 dBm";
+      bearingTxtEl.textContent = "---°";
+    }
+
+    drawScope();
+  }
+
+  function drawScope() {
+    const w = scopeCanvas.width;
+    const h = scopeCanvas.height;
+    scopeCtx.clearRect(0, 0, w, h);
+
+    // Subtle reticle grid
+    scopeCtx.strokeStyle = "rgba(77, 240, 184, 0.12)";
+    scopeCtx.lineWidth = 1;
+    scopeCtx.beginPath();
+    scopeCtx.moveTo(0, h / 2);
+    scopeCtx.lineTo(w, h / 2);
+    for (let x = 30; x < w; x += 30) {
+      scopeCtx.moveTo(x, 0);
+      scopeCtx.lineTo(x, h);
+    }
+    scopeCtx.stroke();
+
+    const sig = player.bestSignal || 0;
+    const t = performance.now() * 0.008;
+    const locked = player.bestBeacon && player.bestFreqDiff <= 0.7;
+
+    scopeCtx.strokeStyle = locked ? "#4df0b8" : sig > 0.28 ? "#f7b955" : "#59d5ff";
+    scopeCtx.lineWidth = 1.8;
+    scopeCtx.beginPath();
+    for (let x = 0; x <= w; x += 2) {
+      const nx = x / w;
+      const noiseAmp = (1 - sig) * 14 + 1.5;
+      const noise = (Math.sin(x * 0.9 + t * 5) * 0.5 + (Math.random() - 0.5)) * noiseAmp;
+      const carrierAmp = 5 + sig * 18;
+      const carrier = Math.sin(nx * Math.PI * (4 + sig * 6) + t * 2.2) * carrierAmp;
+      const env = Math.sin(nx * Math.PI);
+      const y = h / 2 + (carrier + noise * (1 - sig * 0.65)) * (0.35 + 0.65 * env);
+      if (x === 0) scopeCtx.moveTo(x, y);
+      else scopeCtx.lineTo(x, y);
+    }
+    scopeCtx.stroke();
+  }
+
+  // ------------------------------------------------------------
+  // Main Canvas Renderer
+  // ------------------------------------------------------------
+  function render() {
+    ctx.save();
+    if (!world || !player) {
+      // Animated ambient background for title screen
+      ctx.fillStyle = "#081416";
+      ctx.fillRect(0, 0, state.viewW, state.viewH);
+      const t = performance.now() * 0.001;
+      for (let i = 0; i < 4; i++) {
+        const r = ((t * 95 + i * 160) % 640) + 40;
+        ctx.strokeStyle = `rgba(77, 240, 184, ${Math.max(0, 0.22 - r / 3000)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(state.viewW / 2, state.viewH / 2, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    const pal = world.cfg.palette;
+    const shakeX = state.shake > 0 ? rand(-state.shake, state.shake) : 0;
+    const shakeY = state.shake > 0 ? rand(-state.shake, state.shake) : 0;
+    const ox = Math.floor(state.viewW / 2 - cam.x + shakeX);
+    const oy = Math.floor(state.viewH / 2 - cam.y + shakeY);
+
+    // Base background outside world border
+    ctx.fillStyle = "#040a0c";
+    ctx.fillRect(0, 0, state.viewW, state.viewH);
+
+    ctx.save();
+    ctx.translate(ox, oy);
+
+    // World ground gradient
+    const bgGrad = ctx.createRadialGradient(
+      world.cfg.worldW / 2,
+      world.cfg.worldH / 2,
+      80,
+      world.cfg.worldW / 2,
+      world.cfg.worldH / 2,
+      Math.max(world.cfg.worldW, world.cfg.worldH) * 0.72
+    );
+    bgGrad.addColorStop(0, pal.groundB);
+    bgGrad.addColorStop(1, pal.groundA);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, world.cfg.worldW, world.cfg.worldH);
+
+    // Tactical topo grid
+    ctx.strokeStyle = pal.grid;
+    ctx.lineWidth = 1;
+    const step = 100;
+    const startX = Math.max(0, Math.floor((cam.x - state.viewW / 2) / step) * step);
+    const endX = Math.min(world.cfg.worldW, cam.x + state.viewW / 2 + step);
+    const startY = Math.max(0, Math.floor((cam.y - state.viewH / 2) / step) * step);
+    const endY = Math.min(world.cfg.worldH, cam.y + state.viewH / 2 + step);
+    ctx.beginPath();
+    for (let x = startX; x <= endX; x += step) {
+      ctx.moveTo(x, startY);
+      ctx.lineTo(x, endY);
+    }
+    for (let y = startY; y <= endY; y += step) {
+      ctx.moveTo(startX, y);
+      ctx.lineTo(endX, y);
+    }
+    ctx.stroke();
+
+    // World border fence
+    ctx.strokeStyle = "rgba(77, 240, 184, 0.25)";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(12, 12, world.cfg.worldW - 24, world.cfg.worldH - 24);
+
+    // Lakes
+    const now = performance.now() * 0.001;
+    for (const lk of world.lakes) {
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i <= 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        const rr = lk.r + Math.sin(a * 3 + lk.wobble) * 10 + Math.cos(a * 5 + now * 0.8) * 3;
+        const x = lk.x + Math.cos(a) * rr;
+        const y = lk.y + Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = pal.water;
+      ctx.fill();
+      ctx.strokeStyle = pal.waterEdge;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Grass / scrub tufts
+    ctx.strokeStyle = pal.treeLight;
+    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = 0.5;
+    for (const tf of world.tufts) {
+      if (Math.abs(tf.x - cam.x) > state.viewW * 0.65 || Math.abs(tf.y - cam.y) > state.viewH * 0.65) continue;
+      const sway = Math.sin(now * 2 + tf.x * 0.04) * 2.5;
+      ctx.beginPath();
+      ctx.moveTo(tf.x, tf.y);
+      ctx.lineTo(tf.x + sway + tf.tilt * 8, tf.y - tf.len);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Footsteps
+    for (const fs of world.footsteps) {
+      const a = (fs.life / fs.maxLife) * 0.28;
+      ctx.fillStyle = `rgba(180, 240, 220, ${a})`;
+      ctx.beginPath();
+      ctx.arc(fs.x, fs.y, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pings & echo rings
+    for (const p of world.pings) {
+      const alpha = Math.max(0, 1 - p.r / p.maxR);
+      ctx.save();
+      ctx.strokeStyle = p.isEcho
+        ? `rgba(247, 185, 85, ${alpha * 0.9})`
+        : `rgba(77, 240, 184, ${alpha * 0.72})`;
+      ctx.lineWidth = p.isEcho ? 3 : 2.5;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.stroke();
+      if (!p.isEcho && p.r > 24) {
+        ctx.strokeStyle = `rgba(77, 240, 184, ${alpha * 0.2})`;
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r - 10, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Power cells
+    for (const c of world.cells) {
+      if (c.taken) continue;
+      const bob = Math.sin(c.phase) * 3;
+      const glow = ctx.createRadialGradient(c.x, c.y + bob, 2, c.x, c.y + bob, 28);
+      glow.addColorStop(0, "rgba(77, 240, 184, 0.55)");
+      glow.addColorStop(1, "rgba(77, 240, 184, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y + bob, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#11362c";
+      ctx.strokeStyle = "#4df0b8";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(c.x - 8, c.y - 10 + bob, 16, 20, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#4df0b8";
+      ctx.fillRect(c.x - 4, c.y - 3 + bob, 8, 6);
+    }
+
+    // Signal Beacons
+    for (const b of world.beacons) {
+      const pulse = (Math.sin(b.phase) + 1) * 0.5;
+      const dToPlayer = dist(player.x, player.y, b.x, b.y);
+      const visibleStrength = b.decoded ? 1 : clamp(Math.max(b.revealed > 0 ? 1 : 0, 1 - dToPlayer / 420), 0.18, 1);
+
+      // Soft ground pad
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.beginPath();
+      ctx.arc(b.x, b.y + 4, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Lock ring
+      ctx.strokeStyle = b.decoded
+        ? "rgba(77, 240, 184, 0.65)"
+        : `rgba(247, 185, 85, ${(0.25 + pulse * 0.35) * visibleStrength})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash(b.decoded ? [] : [6, 5]);
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.decoded ? 36 : 44 + pulse * 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Progress ring while decoding
+      if (!b.decoded && b.progress > 0) {
+        ctx.strokeStyle = "#4df0b8";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 48, -Math.PI / 2, -Math.PI / 2 + b.progress * Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Beacon body
+      const glowColor = b.decoded ? "rgba(77, 240, 184, 0.45)" : `rgba(247, 185, 85, ${0.42 * visibleStrength})`;
+      const g = ctx.createRadialGradient(b.x, b.y, 4, b.x, b.y, 44);
+      g.addColorStop(0, glowColor);
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 44, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#182428";
+      ctx.strokeStyle = b.decoded ? "#4df0b8" : "#f7b955";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Rotating dish bar
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(now * (b.decoded ? 2.2 : 1.1) + b.phase);
+      ctx.strokeStyle = b.decoded ? "#b7ffe6" : "#ffd88a";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-10, 0);
+      ctx.lineTo(10, 0);
+      ctx.stroke();
+      ctx.restore();
+
+      // Frequency label when close or pinged
+      if (b.decoded || b.revealed > 0 || dToPlayer < 260) {
+        ctx.font = "700 11px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillStyle = b.decoded ? "#4df0b8" : "#f7b955";
+        ctx.fillText(b.decoded ? `${b.callsign} ✓` : `${b.freq.toFixed(1)} MHz`, b.x, b.y - 30);
+      }
+    }
+
+    // Central Relay Tower
+    {
+      const t = world.tower;
+      const p = (Math.sin(t.pulse) + 1) * 0.5;
+      const auraR = t.active ? 95 + p * 25 : 68;
+      const aura = ctx.createRadialGradient(t.x, t.y, 8, t.x, t.y, auraR);
+      aura.addColorStop(0, t.active ? "rgba(77, 240, 184, 0.55)" : "rgba(89, 213, 255, 0.28)");
+      aura.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, auraR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Solar pad
+      ctx.strokeStyle = t.active ? "rgba(77, 240, 184, 0.55)" : "rgba(89, 213, 255, 0.3)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 56, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Base hexagon
+      ctx.fillStyle = "#16262c";
+      ctx.strokeStyle = t.active ? "#4df0b8" : "#59d5ff";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 - Math.PI / 6;
+        const x = t.x + Math.cos(a) * 26;
+        const y = t.y + Math.sin(a) * 26;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = t.active ? "#4df0b8" : "#59d5ff";
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 8 + p * 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = "700 10px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = t.active ? "#b7ffe6" : "#8ddfff";
+      ctx.fillText(t.active ? "UPLINK READY" : "RECHARGE PAD", t.x, t.y - 36);
+    }
+
+    // Player directional scanner beam
+    {
+      const coneRange = 250 + (player.bestSignal || 0) * 120;
+      const spread = 0.42;
+      const grad = ctx.createRadialGradient(player.x, player.y, 12, player.x, player.y, coneRange);
+      const locked = player.bestBeacon && player.bestFreqDiff <= 0.7 && player.bestSignal > 0.35;
+      grad.addColorStop(0, locked ? "rgba(77, 240, 184, 0.28)" : "rgba(120, 235, 220, 0.2)");
+      grad.addColorStop(1, "rgba(77, 240, 184, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(player.x, player.y);
+      ctx.arc(player.x, player.y, coneRange, player.aim - spread, player.aim + spread);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Player explorer sprite
+    {
+      const bobY = Math.sin(player.bob) * 2;
+      // Ground shadow
+      ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+      ctx.beginPath();
+      ctx.ellipse(player.x, player.y + 11, 13, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Diegetic compass ring pointing to best signal OR active tower
+      let targetAng = null;
+      let ringColor = "#4df0b8";
+      if (world.tower.active) {
+        targetAng = Math.atan2(world.tower.y - player.y, world.tower.x - player.x);
+        ringColor = "#4df0b8";
+      } else if (player.bestBeacon && player.bestSignal > 0.16) {
+        targetAng = player.bestBearing;
+        ringColor = player.bestFreqDiff <= 0.7 ? "#4df0b8" : "#f7b955";
+      }
+
+      if (targetAng !== null) {
+        ctx.save();
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, 30, targetAng - 0.34, targetAng + 0.34);
+        ctx.stroke();
+
+        const tipX = player.x + Math.cos(targetAng) * 38;
+        const tipY = player.y + Math.sin(targetAng) * 38;
+        ctx.fillStyle = ringColor;
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Explorer body
+      ctx.save();
+      ctx.translate(player.x, player.y + bobY);
+      ctx.rotate(player.aim);
+
+      // Radio backpack
+      ctx.fillStyle = "#263b42";
+      ctx.strokeStyle = "#4df0b8";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(-14, -8, 8, 16);
+      ctx.strokeRect(-14, -8, 8, 16);
+
+      // Antenna mast
+      ctx.strokeStyle = "#e6f7f2";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-10, -6);
+      ctx.lineTo(-18, -14);
+      ctx.stroke();
+      ctx.fillStyle = "#f7b955";
+      ctx.beginPath();
+      ctx.arc(-18, -14, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Coat / helmet
+      ctx.fillStyle = player.hurtTimer > 0 ? "#ff5c72" : "#e8f3f0";
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Visor
+      ctx.fillStyle = "#0e2930";
+      ctx.beginPath();
+      ctx.arc(4, 0, 6.5, -Math.PI * 0.42, Math.PI * 0.42);
+      ctx.fill();
+
+      // Handheld dish
+      ctx.strokeStyle = "#4df0b8";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(14, 0, 7, -Math.PI * 0.45, Math.PI * 0.45);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Obstacles (rocks & trees drawn above player feet)
+    for (const ob of world.obstacles) {
+      if (Math.abs(ob.x - cam.x) > state.viewW * 0.65 || Math.abs(ob.y - cam.y) > state.viewH * 0.65) continue;
+
+      ctx.fillStyle = "rgba(0, 0, 0, 0.34)";
+      ctx.beginPath();
+      ctx.ellipse(ob.x + 6, ob.y + 10, ob.r * 1.15, ob.r * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (ob.kind === "rock") {
+        ctx.fillStyle = pal.rock;
+        ctx.beginPath();
+        ob.verts.forEach((v, idx) => {
+          const x = ob.x + Math.cos(v.a) * ob.r * v.m;
+          const y = ob.y + Math.sin(v.a) * ob.r * v.m;
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = pal.rockHi;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      } else {
+        const sw = Math.sin(now * 1.4 + ob.sway) * 2.5;
+        ctx.fillStyle = pal.treeDark;
+        ctx.beginPath();
+        ctx.arc(ob.x + sw * 0.4, ob.y, ob.canopy * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = pal.treeMid;
+        ctx.beginPath();
+        ctx.arc(ob.x + sw * 0.8 - 3, ob.y - 4, ob.canopy * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = pal.treeLight;
+        ctx.beginPath();
+        ctx.arc(ob.x + sw - 5, ob.y - 7, ob.canopy * 0.32, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Patrolling EM static anomalies
+    for (const an of world.anomalies) {
+      const pulse = Math.sin(an.phase) * 5;
+      const g = ctx.createRadialGradient(an.x, an.y, 4, an.x, an.y, an.r + 18 + pulse);
+      g.addColorStop(0, "rgba(255, 92, 114, 0.55)");
+      g.addColorStop(0.55, "rgba(180, 56, 120, 0.25)");
+      g.addColorStop(1, "rgba(255, 92, 114, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(an.x, an.y, an.r + 18 + pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Crackling electric ring
+      ctx.strokeStyle = "rgba(255, 130, 148, 0.8)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i <= 18; i++) {
+        const a = (i / 18) * Math.PI * 2;
+        const jitter = (Math.sin(an.phase * 3 + i * 2.1) * 5) + rand(-2, 2);
+        const rr = an.r * 0.78 + jitter;
+        const x = an.x + Math.cos(a) * rr;
+        const y = an.y + Math.sin(a) * rr;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+
+    // Fireflies
+    for (const f of world.fireflies) {
+      if (Math.abs(f.x - cam.x) > state.viewW * 0.6 || Math.abs(f.y - cam.y) > state.viewH * 0.6) continue;
+      const alpha = 0.25 + (Math.sin(f.phase * 1.8) + 1) * 0.35;
+      ctx.fillStyle = pal.firefly;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Particles
+    for (const pt of world.particles) {
+      const a = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color;
+      ctx.globalAlpha = a;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r * a + 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.restore(); // end world transform
+
+    // Atmospheric vignette framing around viewport
+    const pxScreen = player.x + ox;
+    const pyScreen = player.y + oy;
+    const vig = ctx.createRadialGradient(
+      pxScreen,
+      pyScreen,
+      Math.min(state.viewW, state.viewH) * 0.22,
+      pxScreen,
+      pyScreen,
+      Math.max(state.viewW, state.viewH) * 0.72
+    );
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, pal.ambient);
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, state.viewW, state.viewH);
+
+    // Corner Minimap Radar
+    drawMinimap();
+
+    ctx.restore();
+  }
+
+  function drawMinimap() {
+    const size = 128;
+    const pad = 16;
+    const x = state.viewW - size - pad;
+    const y = state.viewH - size - pad;
+    const sx = size / world.cfg.worldW;
+    const sy = size / world.cfg.worldH;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(7, 18, 22, 0.82)";
+    ctx.strokeStyle = "rgba(77, 240, 184, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x, y, size, size, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.clip();
+
+    // Explored terrain cells
+    ctx.fillStyle = "rgba(77, 240, 184, 0.1)";
+    for (const key of world.explored) {
+      const [gx, gy] = key.split(",").map(Number);
+      ctx.fillRect(x + gx * world.gridSize * sx, y + gy * world.gridSize * sy, world.gridSize * sx + 1, world.gridSize * sy + 1);
+    }
+
+    // Tower
+    ctx.fillStyle = world.tower.active ? "#4df0b8" : "#59d5ff";
+    ctx.beginPath();
+    ctx.arc(x + world.tower.x * sx, y + world.tower.y * sy, world.tower.active ? 4.5 : 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Discovered / decoded / pinged beacons
+    for (const b of world.beacons) {
+      if (!b.decoded && !b.discovered && b.revealed <= 0) continue;
+      ctx.fillStyle = b.decoded ? "#4df0b8" : "#f7b955";
+      ctx.beginPath();
+      ctx.arc(x + b.x * sx, y + b.y * sy, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Revealed anomalies
+    for (const an of world.anomalies) {
+      if (an.revealed <= 0 && dist(player.x, player.y, an.x, an.y) > 360) continue;
+      ctx.fillStyle = "rgba(255, 92, 114, 0.85)";
+      ctx.beginPath();
+      ctx.arc(x + an.x * sx, y + an.y * sy, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Player dot
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(x + player.x * sx, y + player.y * sy, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Radar sweep line
+    const sweep = (performance.now() * 0.002) % (Math.PI * 2);
+    ctx.strokeStyle = "rgba(77, 240, 184, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + size / 2, y + size / 2);
+    ctx.lineTo(x + size / 2 + Math.cos(sweep) * size, y + size / 2 + Math.sin(sweep) * size);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // ------------------------------------------------------------
+  // Main Loop
+  // ------------------------------------------------------------
+  function loop(ts) {
+    if (!state.lastFrame) state.lastFrame = ts;
+    const dt = Math.min(0.05, (ts - state.lastFrame) / 1000);
+    state.lastFrame = ts;
+
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+})();
