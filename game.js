@@ -837,6 +837,30 @@
     spawnParticles(player.x, player.y, 12, "#59d5ff", 50, 140, 0.4);
   }
 
+  function activateHiddenTransmitter(b) {
+    if (!b || b.decoded || state.mode !== "playing") return;
+    b.discovered = true;
+    b.progress = 1;
+    b.decoded = true;
+    state.totalDecoded += 1;
+    state.score += 500 + Math.round(player.battery * 4);
+    state.shake = Math.max(state.shake, 7.5);
+    audio.decodeComplete();
+    audio.towerReady();
+    spawnParticles(b.x, b.y, 44, "#4df0b8", 65, 240, 1.0);
+    spawnParticles(b.x, b.y, 26, "#f7b955", 45, 190, 0.85);
+    showToast(
+      "TRANSMITTER ACTIVATED",
+      "MISSION COMPLETE!",
+      "Hidden radio transmitter is online. Signal restored across the forest!",
+      5.0
+    );
+    state.mode = "victory";
+    audio.setStatic(0);
+    updateHud();
+    openEndOverlay(true, "transmitter");
+  }
+
   function startGame() {
     audio.init();
     state.sectorIndex = 0;
@@ -902,6 +926,12 @@
     if (state.mode === "playing") {
       if (e.code === "Space") triggerPing();
       if (e.code === "ShiftLeft" || e.code === "ShiftRight") triggerDash();
+      if (e.code === "KeyF" || e.code === "Enter") {
+        const hidden = world && world.beacons.find((b) => b.isHidden && !b.decoded);
+        if (hidden && dist(player.x, player.y, hidden.x, hidden.y) < 105) {
+          activateHiddenTransmitter(hidden);
+        }
+      }
     } else if (state.mode === "title" && e.code === "Enter") {
       startGame();
     }
@@ -1237,6 +1267,10 @@
         const rate = fDiff <= 0.8 ? 0.68 : fDiff <= 2.2 ? 0.36 : 0.16;
         b.progress = Math.min(1, b.progress + dt * rate);
         if (b.progress >= 1) {
+          if (b.isHidden) {
+            activateHiddenTransmitter(b);
+            return;
+          }
           b.decoded = true;
           state.totalDecoded += 1;
           state.score += b.isHidden ? 500 : fDiff <= 0.8 ? 350 : 250;
@@ -1419,11 +1453,18 @@
     overlaySector.classList.remove("hidden");
   }
 
-  function openEndOverlay(victory) {
+  function openEndOverlay(victory, reason = "") {
     if (victory) {
-      endKickerEl.textContent = "ALL SECTORS ONLINE";
-      endTitleEl.textContent = "NETWORK RESTORED";
-      endSubtitleEl.textContent = "Every lost radio beacon is humming again. Outstanding field work, Unit 07.";
+      if (reason === "transmitter") {
+        endKickerEl.textContent = "TRANSMITTER ACTIVATED";
+        endTitleEl.textContent = "SIGNAL RESTORED!";
+        endSubtitleEl.textContent =
+          "You found and activated the hidden forest radio transmitter. Mission complete, Unit 07!";
+      } else {
+        endKickerEl.textContent = "ALL SECTORS ONLINE";
+        endTitleEl.textContent = "NETWORK RESTORED";
+        endSubtitleEl.textContent = "Every lost radio beacon is humming again. Outstanding field work, Unit 07.";
+      }
       btnRetry.textContent = "PLAY AGAIN";
     } else {
       endKickerEl.textContent = "SIGNAL LOST";
@@ -1431,11 +1472,14 @@
       endSubtitleEl.textContent = "Your radio scanner powered down before reaching the relay uplink.";
       btnRetry.textContent = "REDEPLOY";
     }
+    const mins = Math.floor(state.timeElapsed / 60);
+    const secs = Math.floor(state.timeElapsed % 60);
+    const formattedTime = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
     endSummaryEl.innerHTML = `
       <div class="summary-cell"><div class="lbl">FINAL SCORE</div><div class="val">${state.score}</div></div>
       <div class="summary-cell"><div class="lbl">DECODED</div><div class="val">${state.totalDecoded}</div></div>
       <div class="summary-cell"><div class="lbl">PINGS SENT</div><div class="val">${state.pingsUsed}</div></div>
-      <div class="summary-cell"><div class="lbl">TOTAL TIME</div><div class="val">${state.timeElapsed.toFixed(1)}s</div></div>
+      <div class="summary-cell"><div class="lbl">TIME</div><div class="val">${formattedTime}</div></div>
     `;
     overlayEnd.classList.remove("hidden");
   }
@@ -2061,6 +2105,26 @@
             ? `HIDDEN · ${b.freq.toFixed(1)} MHz`
             : `${b.freq.toFixed(1)} MHz`;
         ctx.fillText(label, b.x, b.y - 30);
+      }
+
+      // Clear activation prompt when standing next to the hidden transmitter
+      if (b.isHidden && !b.decoded && dToPlayer < 105) {
+        const promptY = b.y - 48 + Math.sin(now * 6) * 2.5;
+        ctx.save();
+        ctx.font = "700 10px Consolas, monospace";
+        const txt = "[F] ACTIVATE TRANSMITTER";
+        const tw = ctx.measureText(txt).width + 16;
+        ctx.fillStyle = "rgba(6, 20, 22, 0.9)";
+        ctx.strokeStyle = "#4df0b8";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(b.x - tw / 2, promptY - 12, tw, 18, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#4df0b8";
+        ctx.fillText(txt, b.x, promptY + 0.5);
+        ctx.restore();
       }
     }
 
