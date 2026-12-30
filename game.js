@@ -84,10 +84,10 @@
     strong: { radius: 120, label: "STRONG ZONE", color: "77, 240, 184", hex: "#4df0b8" },
   };
 
-  function getSignalZone(d) {
-    if (d <= SIGNAL_ZONES.strong.radius) return "STRONG";
-    if (d <= SIGNAL_ZONES.medium.radius) return "MEDIUM";
-    if (d <= SIGNAL_ZONES.weak.radius) return "WEAK";
+  function getSignalZone(d, scale = 1) {
+    if (d <= SIGNAL_ZONES.strong.radius * scale) return "STRONG";
+    if (d <= SIGNAL_ZONES.medium.radius * scale) return "MEDIUM";
+    if (d <= SIGNAL_ZONES.weak.radius * scale) return "WEAK";
     return "NONE";
   }
 
@@ -518,14 +518,32 @@
 
       const logPair = cfg.logs[i] || [`NODE-${i + 1}`, "Encrypted signal decoded."];
       const isHidden = i === cfg.beacons - 1; // last beacon is tucked in a secret rocky grove
+      const isHighPower = isHidden && index >= 1; // Level 2+ hidden transmitter is high-power & frequency-hopping
+      const hopFreqs = isHighPower
+        ? [
+            freq,
+            Number(clamp(freq + (freq > 98 ? -4.2 : 4.2), FREQ_MIN + 0.8, FREQ_MAX - 0.8).toFixed(1)),
+            Number(clamp(freq + (freq > 100 ? -8.4 : freq < 95 ? 8.4 : -3.4), FREQ_MIN + 0.8, FREQ_MAX - 0.8).toFixed(1)),
+          ]
+        : null;
       beacons.push({
         x: bx,
         y: by,
         r: 22,
         freq,
-        callsign: isHidden ? `${logPair[0]} [HIDDEN]` : logPair[0],
-        log: isHidden ? `Hidden signal found in the grove! ${logPair[1]}` : logPair[1],
+        callsign: isHighPower ? `${logPair[0]} [HV-HOP]` : isHidden ? `${logPair[0]} [HIDDEN]` : logPair[0],
+        log: isHighPower
+          ? `High-power hopping transmitter secured! ${logPair[1]}`
+          : isHidden
+            ? `Hidden signal found in the grove! ${logPair[1]}`
+            : logPair[1],
         isHidden,
+        isHighPower,
+        powerScale: isHighPower ? 1.3 : 1.0,
+        hopFreqs,
+        hopIndex: 0,
+        hopInterval: 7.5,
+        hopTimer: 7.5,
         decoded: false,
         progress: 0,
         revealed: 0, // fades when pinged
@@ -1462,7 +1480,37 @@
       if (b.decoded) continue;
 
       const d = dist(player.x, player.y, b.x, b.y);
-      const zone = getSignalZone(d);
+      const pScale = b.powerScale || 1;
+      const zone = getSignalZone(d, pScale);
+
+      // High-power transmitter periodically hops to a new frequency
+      if (b.isHighPower && b.hopFreqs && b.hopFreqs.length > 1) {
+        b.hopTimer -= dt;
+        if (b.hopTimer <= 0) {
+          b.hopTimer = b.hopInterval;
+          b.hopIndex = (b.hopIndex + 1) % b.hopFreqs.length;
+          b.freq = b.hopFreqs[b.hopIndex];
+          world.pings.push({
+            x: b.x,
+            y: b.y,
+            r: 12,
+            maxR: 185,
+            speed: 260,
+            color: "#59d5ff",
+            echoed: new Set(),
+            isEcho: true,
+          });
+          if (b.discovered || d < 580) {
+            audio.tuneTick(true);
+            showToast(
+              "FREQUENCY HOPPED",
+              `NOW ON ${b.freq.toFixed(1)} MHz`,
+              "High-power transmitter shifted channel — retune with [Q/E] or scroll!",
+              2.6
+            );
+          }
+        }
+      }
 
       // One-time visual discovery when walking up to the hidden forest transmitter
       if (b.isHidden && !b.discovered && d < 175) {
@@ -1480,11 +1528,12 @@
       }
       const ang = Math.atan2(b.y - player.y, b.x - player.x);
       const aimFactor = Math.max(0, Math.cos(angleDiff(player.aim, ang))); // 0..1
-      const distFactor = clamp(1 - d / 1250, 0.08, 1);
+      const distFactor = clamp(1 - d / (1250 * pScale), 0.08, 1);
       const fDiff = Math.abs(b.freq - player.freq);
       const freqFactor = fDiff <= 0.6 ? 1 : clamp(1 - (fDiff - 0.6) / 6.5, 0.06, 1);
 
-      let sig = distFactor * (0.35 + 0.65 * aimFactor) * (0.28 + 0.72 * freqFactor);
+      let sig = distFactor * (0.35 + 0.65 * aimFactor) * (0.28 + 0.72 * freqFactor) * (b.isHighPower ? 1.15 : 1);
+      sig = clamp(sig, 0, 1);
       // Distance-based signal zone floors so stepping inward unmistakably boosts strength
       if (zone === "STRONG") sig = Math.max(sig, 0.8 + 0.16 * aimFactor);
       else if (zone === "MEDIUM") sig = Math.max(sig, 0.5 + 0.18 * aimFactor);
@@ -2218,17 +2267,19 @@
       const zoneAlpha = b.isHidden && b.revealed <= 0 && dToPlayer > SIGNAL_ZONES.weak.radius + 40
         ? 0.04
         : clamp(Math.max(b.revealed > 0 ? 0.95 : 0, 1 - dToPlayer / 780), 0.12, 0.9);
-      const activeZone = getSignalZone(dToPlayer);
+      const pScale = b.powerScale || 1;
+      const activeZone = getSignalZone(dToPlayer, pScale);
 
       const drawZone = (zKey, zInfo, dash) => {
         const isCurrent = activeZone === zKey;
+        const zr = zInfo.radius * pScale;
         ctx.save();
         ctx.fillStyle = `rgba(${zInfo.color}, ${(isCurrent ? 0.09 : 0.025) * zoneAlpha})`;
         ctx.strokeStyle = `rgba(${zInfo.color}, ${(isCurrent ? 0.55 : 0.22) * zoneAlpha})`;
         ctx.lineWidth = isCurrent ? 2 : 1.25;
         ctx.setLineDash(dash);
         ctx.beginPath();
-        ctx.arc(b.x, b.y, zInfo.radius, 0, Math.PI * 2);
+        ctx.arc(b.x, b.y, zr, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.setLineDash([]);
@@ -2236,7 +2287,7 @@
           ctx.font = "700 9px Consolas, monospace";
           ctx.textAlign = "center";
           ctx.fillStyle = `rgba(${zInfo.color}, ${clamp(zoneAlpha * 0.9, 0.2, 0.85)})`;
-          ctx.fillText(zKey, b.x, b.y - zInfo.radius + 13);
+          ctx.fillText(b.isHighPower ? `HV ${zKey}` : zKey, b.x, b.y - zr + 13);
         }
         ctx.restore();
       };
@@ -2381,12 +2432,14 @@
       if (b.decoded || b.revealed > 0 || (isRevealedHidden && dToPlayer < 260)) {
         ctx.font = "700 11px Consolas, monospace";
         ctx.textAlign = "center";
-        ctx.fillStyle = b.decoded ? "#4df0b8" : "#f7b955";
+        ctx.fillStyle = b.decoded ? "#4df0b8" : b.isHighPower ? "#59d5ff" : "#f7b955";
         const label = b.decoded
           ? `${b.callsign} ✓`
-          : b.isHidden
-            ? `HIDDEN · ${b.freq.toFixed(1)} MHz`
-            : `${b.freq.toFixed(1)} MHz`;
+          : b.isHighPower
+            ? `⚡ ${b.freq.toFixed(1)} MHz (${Math.ceil(b.hopTimer)}s)`
+            : b.isHidden
+              ? `HIDDEN · ${b.freq.toFixed(1)} MHz`
+              : `${b.freq.toFixed(1)} MHz`;
         ctx.fillText(label, b.x, b.y - 30);
       }
 
