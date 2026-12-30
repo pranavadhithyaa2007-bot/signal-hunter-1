@@ -2607,6 +2607,66 @@
       }
     }
 
+    // Research Station courtyard pad & perimeter gate lights (Level 2)
+    if (world.buildings.length > 0) {
+      const scx = world.tower.x;
+      const scy = world.tower.y;
+      ctx.save();
+      // Concrete foundation slab
+      ctx.fillStyle = "rgba(38, 47, 62, 0.72)";
+      ctx.strokeStyle = "rgba(130, 170, 225, 0.25)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(scx - 310, scy - 250, 620, 500, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      // Painted cross walkways leading to the 4 gates
+      ctx.fillStyle = "rgba(56, 68, 88, 0.7)";
+      ctx.fillRect(scx - 38, scy - 260, 76, 520);
+      ctx.fillRect(scx - 320, scy - 38, 640, 76);
+
+      // Dashed amber center guide lines
+      ctx.strokeStyle = "rgba(247, 185, 85, 0.35)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([12, 10]);
+      ctx.beginPath();
+      ctx.moveTo(scx, scy - 255);
+      ctx.lineTo(scx, scy + 255);
+      ctx.moveTo(scx - 315, scy);
+      ctx.lineTo(scx + 315, scy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Gate beacon lamps (N / S / E / W)
+      const gateLights = [
+        [scx - 75, scy - 260],
+        [scx + 75, scy - 260],
+        [scx - 75, scy + 260],
+        [scx + 75, scy + 260],
+        [scx - 320, scy - 68],
+        [scx - 320, scy + 68],
+        [scx + 320, scy - 68],
+        [scx + 320, scy + 68],
+      ];
+      for (const [gx, gy] of gateLights) {
+        const g = ctx.createRadialGradient(gx, gy, 2, gx, gy, 32);
+        g.addColorStop(0, "rgba(247, 185, 85, 0.55)");
+        g.addColorStop(1, "rgba(247, 185, 85, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(gx, gy, 32, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Station stencil title on courtyard floor
+      ctx.font = "700 12px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(180, 212, 255, 0.36)";
+      ctx.fillText("MT. OBSIDIAN RESEARCH STATION // SECTOR 02", scx, scy + 236);
+      ctx.restore();
+    }
+
     // Research Station Buildings (Level 2 Dark Mountain compound)
     for (const bld of world.buildings) {
       if (Math.abs(bld.x + bld.w / 2 - cam.x) > state.viewW * 0.72 || Math.abs(bld.y + bld.h / 2 - cam.y) > state.viewH * 0.72) continue;
@@ -3020,6 +3080,29 @@
         ctx.lineTo(x + p.pts[i].x * sx, y + p.pts[i].y * sy);
       }
       ctx.stroke();
+    }
+
+    // Research station buildings & electric fences on minimap
+    if (world.buildings.length > 0) {
+      ctx.fillStyle = "rgba(130, 180, 235, 0.55)";
+      for (const bld of world.buildings) {
+        ctx.fillRect(x + bld.x * sx, y + bld.y * sy, Math.max(3, bld.w * sx), Math.max(3, bld.h * sy));
+      }
+    }
+    ctx.strokeStyle = "rgba(89, 213, 255, 0.65)";
+    ctx.lineWidth = 1.5;
+    for (const br of world.barriers) {
+      if (br.kind !== "electric") continue;
+      ctx.beginPath();
+      ctx.moveTo(x + br.x1 * sx, y + br.y1 * sy);
+      ctx.lineTo(x + br.x2 * sx, y + br.y2 * sy);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(255, 92, 114, 0.45)";
+    for (const hz of world.hazards) {
+      ctx.beginPath();
+      ctx.arc(x + hz.x * sx, y + hz.y * sy, Math.max(2, hz.r * sx), 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // Tower
