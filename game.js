@@ -1083,6 +1083,120 @@
     updateLevelSelectUI();
   }
 
+  let puzzleState = {
+    beacon: null,
+    targetFreq: 6.2,
+    targetPhase: 2.1,
+    targetAmp: 0.82,
+    locked: false,
+  };
+
+  function openFrequencyPuzzle(b) {
+    if (!b || b.decoded || !overlayPuzzle) {
+      activateHiddenTransmitter(b);
+      return;
+    }
+    puzzleState = {
+      beacon: b,
+      targetFreq: Number(rand(2.2, 8.8).toFixed(1)),
+      targetPhase: Number(rand(0.5, 5.7).toFixed(2)),
+      targetAmp: Number(rand(0.52, 0.94).toFixed(2)),
+      locked: false,
+    };
+    puzFreqEl.value = "5.0";
+    puzPhaseEl.value = "0.2";
+    puzAmpEl.value = "0.45";
+    state.mode = "puzzle";
+    audio.setStatic(0);
+    overlayPuzzle.classList.remove("hidden");
+    updatePuzzleUI();
+  }
+
+  function closeFrequencyPuzzle() {
+    if (state.mode !== "puzzle") return;
+    if (overlayPuzzle) overlayPuzzle.classList.add("hidden");
+    state.mode = "playing";
+  }
+
+  function updatePuzzleUI() {
+    if (!puzzleCtx) return;
+    const f = parseFloat(puzFreqEl.value);
+    const ph = parseFloat(puzPhaseEl.value);
+    const amp = parseFloat(puzAmpEl.value);
+
+    puzFreqValEl.textContent = f.toFixed(1);
+    puzPhaseValEl.textContent = `${Math.round((ph * 180) / Math.PI)}°`;
+    puzAmpValEl.textContent = `${Math.round(amp * 100)}%`;
+
+    const df = Math.abs(f - puzzleState.targetFreq);
+    const dp = Math.min(Math.abs(ph - puzzleState.targetPhase), Math.PI * 2 - Math.abs(ph - puzzleState.targetPhase));
+    const da = Math.abs(amp - puzzleState.targetAmp);
+
+    const setPill = (el, diff, tol, near) => {
+      el.className = "lock-pill";
+      if (diff <= tol) {
+        el.textContent = "LOCK";
+        el.classList.add("locked");
+        return true;
+      }
+      if (diff <= near) {
+        el.textContent = "NEAR";
+        el.classList.add("near");
+        return false;
+      }
+      el.textContent = "ADJ";
+      return false;
+    };
+
+    const fOk = setPill(puzFreqPillEl, df, 0.35, 1.1);
+    const pOk = setPill(puzPhasePillEl, dp, 0.32, 0.9);
+    const aOk = setPill(puzAmpPillEl, da, 0.06, 0.16);
+
+    const match = Math.round(
+      clamp(1 - (df / 6 + dp / 3.2 + da / 0.6) / 3, 0, 1) * 100
+    );
+    puzzleMatchPctEl.textContent = `MATCH ${match}%`;
+    puzzleState.locked = fOk && pOk && aOk;
+    btnPuzzleConfirm.disabled = !puzzleState.locked;
+    btnPuzzleConfirm.textContent = puzzleState.locked ? "CONFIRM LOCK & ACTIVATE" : "ALIGN WAVE TO LOCK";
+
+    // Render target & player waveforms
+    const w = puzzleCanvas.width;
+    const h = puzzleCanvas.height;
+    puzzleCtx.clearRect(0, 0, w, h);
+
+    // Subtle grid
+    puzzleCtx.strokeStyle = "rgba(77, 240, 184, 0.12)";
+    puzzleCtx.lineWidth = 1;
+    puzzleCtx.beginPath();
+    puzzleCtx.moveTo(0, h / 2);
+    puzzleCtx.lineTo(w, h / 2);
+    for (let x = 42; x < w; x += 42) {
+      puzzleCtx.moveTo(x, 0);
+      puzzleCtx.lineTo(x, h);
+    }
+    puzzleCtx.stroke();
+
+    const drawWave = (freq, phase, a, color, dashed = false) => {
+      puzzleCtx.save();
+      puzzleCtx.strokeStyle = color;
+      puzzleCtx.lineWidth = dashed ? 2.2 : 2.6;
+      if (dashed) puzzleCtx.setLineDash([7, 5]);
+      puzzleCtx.beginPath();
+      for (let x = 0; x <= w; x += 2) {
+        const nx = x / w;
+        const y = h / 2 - Math.sin(nx * Math.PI * freq + phase) * (h * 0.4 * a);
+        if (x === 0) puzzleCtx.moveTo(x, y);
+        else puzzleCtx.lineTo(x, y);
+      }
+      puzzleCtx.stroke();
+      puzzleCtx.restore();
+    };
+
+    drawWave(puzzleState.targetFreq, puzzleState.targetPhase, puzzleState.targetAmp, "#f7b955", true);
+    drawWave(f, ph, amp, puzzleState.locked ? "#4df0b8" : "#59d5ff", false);
+  }
+
   function activateHiddenTransmitter(b) {
     if (!b || b.decoded || state.mode !== "playing") return;
     b.discovered = true;
@@ -1193,7 +1307,7 @@
       if (e.code === "KeyF" || e.code === "Enter") {
         const hidden = world && world.beacons.find((b) => b.isHidden && !b.decoded);
         if (hidden && dist(player.x, player.y, hidden.x, hidden.y) < 105) {
-          activateHiddenTransmitter(hidden);
+          openFrequencyPuzzle(hidden);
         }
       }
     } else if (state.mode === "title" && e.code === "Enter") {
@@ -1254,6 +1368,19 @@
     if (state.mode === "victory") startGame(0);
     else restartSector();
   });
+  if (puzFreqEl) puzFreqEl.addEventListener("input", () => { audio.tuneTick(false); updatePuzzleUI(); });
+  if (puzPhaseEl) puzPhaseEl.addEventListener("input", () => { audio.tuneTick(false); updatePuzzleUI(); });
+  if (puzAmpEl) puzAmpEl.addEventListener("input", () => { audio.tuneTick(false); updatePuzzleUI(); });
+  if (btnPuzzleCancel) btnPuzzleCancel.addEventListener("click", closeFrequencyPuzzle);
+  if (btnPuzzleConfirm) {
+    btnPuzzleConfirm.addEventListener("click", () => {
+      if (puzzleState.locked && puzzleState.beacon) {
+        if (overlayPuzzle) overlayPuzzle.classList.add("hidden");
+        state.mode = "playing";
+        activateHiddenTransmitter(puzzleState.beacon);
+      }
+    });
+  }
   updateLevelSelectUI();
   btnMute.addEventListener("click", toggleMute);
   btnPause.addEventListener("click", togglePause);
@@ -2646,7 +2773,7 @@
         const promptY = b.y - 48 + Math.sin(now * 6) * 2.5;
         ctx.save();
         ctx.font = "700 10px Consolas, monospace";
-        const txt = "[F] ACTIVATE TRANSMITTER";
+        const txt = "[F] TUNE & ACTIVATE";
         const tw = ctx.measureText(txt).width + 16;
         ctx.fillStyle = "rgba(6, 20, 22, 0.9)";
         ctx.strokeStyle = "#4df0b8";
@@ -3393,109 +3520,4 @@
 
     // Forest trails on minimap
     ctx.strokeStyle = "rgba(210, 178, 128, 0.36)";
-    ctx.lineWidth = 2;
-    ctx.lineCap = "round";
-    for (const p of world.paths) {
-      if (p.hidden || p.pts.length < 2) continue;
-      ctx.beginPath();
-      ctx.moveTo(x + p.pts[0].x * sx, y + p.pts[0].y * sy);
-      for (let i = 1; i < p.pts.length; i++) {
-        ctx.lineTo(x + p.pts[i].x * sx, y + p.pts[i].y * sy);
-      }
-      ctx.stroke();
-    }
-
-    // Research station buildings & electric fences on minimap
-    if (world.buildings.length > 0) {
-      ctx.fillStyle = "rgba(130, 180, 235, 0.55)";
-      for (const bld of world.buildings) {
-        ctx.fillRect(x + bld.x * sx, y + bld.y * sy, Math.max(3, bld.w * sx), Math.max(3, bld.h * sy));
-      }
-    }
-    ctx.strokeStyle = "rgba(89, 213, 255, 0.65)";
-    ctx.lineWidth = 1.5;
-    for (const br of world.barriers) {
-      if (br.kind !== "electric") continue;
-      ctx.beginPath();
-      ctx.moveTo(x + br.x1 * sx, y + br.y1 * sy);
-      ctx.lineTo(x + br.x2 * sx, y + br.y2 * sy);
-      ctx.stroke();
-    }
-    ctx.fillStyle = "rgba(255, 92, 114, 0.45)";
-    for (const hz of world.hazards) {
-      ctx.beginPath();
-      ctx.arc(x + hz.x * sx, y + hz.y * sy, Math.max(2, hz.r * sx), 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Tower
-    ctx.fillStyle = world.tower.active ? "#4df0b8" : "#59d5ff";
-    ctx.beginPath();
-    ctx.arc(x + world.tower.x * sx, y + world.tower.y * sy, world.tower.active ? 4.5 : 3.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Discovered / decoded / pinged beacons
-    for (const b of world.beacons) {
-      if (!b.decoded && !b.discovered && b.revealed <= 0) continue;
-      ctx.fillStyle = b.decoded ? "#4df0b8" : "#f7b955";
-      ctx.beginPath();
-      ctx.arc(x + b.x * sx, y + b.y * sy, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Revealed anomalies & patrol drones
-    for (const an of world.anomalies) {
-      if (an.revealed <= 0 && dist(player.x, player.y, an.x, an.y) > 360) continue;
-      ctx.fillStyle = "rgba(255, 92, 114, 0.85)";
-      ctx.beginPath();
-      ctx.arc(x + an.x * sx, y + an.y * sy, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    for (const dr of world.drones) {
-      if (!dr.alert && dist(player.x, player.y, dr.x, dr.y) > 480) continue;
-      ctx.fillStyle = dr.alert ? "#ff3b5c" : "#f7b955";
-      ctx.beginPath();
-      ctx.arc(x + dr.x * sx, y + dr.y * sy, dr.alert ? 3.2 : 2.3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Nearby collectible battery items on minimap
-    for (const c of world.cells) {
-      if (c.taken || dist(player.x, player.y, c.x, c.y) > 480) continue;
-      ctx.fillStyle = c.isHeavy ? "#f7b955" : "#4df0b8";
-      ctx.fillRect(x + c.x * sx - 1.5, y + c.y * sy - 1.5, 3, 3);
-    }
-
-    // Player dot
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.arc(x + player.x * sx, y + player.y * sy, 3, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Radar sweep line
-    const sweep = (performance.now() * 0.002) % (Math.PI * 2);
-    ctx.strokeStyle = "rgba(77, 240, 184, 0.25)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x + size / 2, y + size / 2);
-    ctx.lineTo(x + size / 2 + Math.cos(sweep) * size, y + size / 2 + Math.sin(sweep) * size);
-    ctx.stroke();
-
-    ctx.restore();
-  }
-
-  // ------------------------------------------------------------
-  // Main Loop
-  // ------------------------------------------------------------
-  function loop(ts) {
-    if (!state.lastFrame) state.lastFrame = ts;
-    const dt = Math.min(0.05, (ts - state.lastFrame) / 1000);
-    state.lastFrame = ts;
-
-    update(dt);
-    render();
-    requestAnimationFrame(loop);
-  }
-
-  requestAnimationFrame(loop);
-})();
+  
