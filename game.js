@@ -74,6 +74,9 @@
   const btnResume = document.getElementById("btn-resume");
   const btnRestart = document.getElementById("btn-restart");
   const btnNextSector = document.getElementById("btn-next-sector");
+  const btnSectorRestart = document.getElementById("btn-sector-restart");
+  const btnHudRestart = document.getElementById("btn-hud-restart");
+  const btnEndMenu = document.getElementById("btn-end-menu");
   const btnRetry = document.getElementById("btn-retry");
   const btnMute = document.getElementById("btn-mute");
   const btnPause = document.getElementById("btn-pause");
@@ -308,6 +311,18 @@
       const notes = [392, 523.25, 659.25, 783.99];
       notes.forEach((n, i) => {
         setTimeout(() => this.tone(n, 0.4, "sine", 0.1), i * 110);
+      });
+    },
+    victory() {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((n, i) => {
+        setTimeout(() => this.tone(n, 0.42, "triangle", 0.11), i * 115);
+      });
+    },
+    gameOver() {
+      const notes = [311.13, 277.18, 233.08, 174.61];
+      notes.forEach((n, i) => {
+        setTimeout(() => this.tone(n, 0.36, "sawtooth", 0.065), i * 130);
       });
     },
   };
@@ -1215,6 +1230,7 @@
     if (state.sectorIndex === 0) {
       unlockNextLevel(0);
       state.mode = "sector_clear";
+      audio.victory();
       showToast(
         "TRANSMITTER ACTIVATED",
         "LEVEL 2 UNLOCKED!",
@@ -1233,6 +1249,7 @@
       5.0
     );
     state.mode = "victory";
+    audio.victory();
     updateHud();
     openEndOverlay(true, "transmitter");
   }
@@ -1298,6 +1315,9 @@
     input.keys.add(e.code);
 
     if (e.code === "KeyM") toggleMute();
+    if (e.code === "KeyR" && (state.mode === "playing" || state.mode === "paused" || state.mode === "game_over")) {
+      restartSector();
+    }
     if (e.code === "KeyP" || e.code === "Escape") {
       if (state.mode === "playing" || state.mode === "paused") togglePause();
     }
@@ -1384,6 +1404,18 @@
   updateLevelSelectUI();
   btnMute.addEventListener("click", toggleMute);
   btnPause.addEventListener("click", togglePause);
+  if (btnHudRestart) btnHudRestart.addEventListener("click", restartSector);
+  if (btnSectorRestart) btnSectorRestart.addEventListener("click", restartSector);
+  if (btnEndMenu) {
+    btnEndMenu.addEventListener("click", () => {
+      audio.setStatic(0);
+      hideOverlays();
+      setHudVisible(false);
+      updateLevelSelectUI();
+      overlayStart.classList.remove("hidden");
+      state.mode = "title";
+    });
+  }
 
   // ------------------------------------------------------------
   // Update Loop
@@ -1970,6 +2002,7 @@
     if (player.battery <= 0) {
       state.mode = "game_over";
       audio.setStatic(0);
+      audio.gameOver();
       openEndOverlay(false);
       return;
     }
@@ -3520,4 +3553,110 @@
 
     // Forest trails on minimap
     ctx.strokeStyle = "rgba(210, 178, 128, 0.36)";
+    ctx.lineWidth = 2;
+    ctx.lineCap = "round";
+    for (const p of world.paths) {
+      if (p.hidden || p.pts.length < 2) continue;
+      ctx.beginPath();
+      ctx.moveTo(x + p.pts[0].x * sx, y + p.pts[0].y * sy);
+      for (let i = 1; i < p.pts.length; i++) {
+        ctx.lineTo(x + p.pts[i].x * sx, y + p.pts[i].y * sy);
+      }
+      ctx.stroke();
+    }
+
+    // Research station buildings & electric fences on minimap
+    if (world.buildings.length > 0) {
+      ctx.fillStyle = "rgba(130, 180, 235, 0.55)";
+      for (const bld of world.buildings) {
+        ctx.fillRect(x + bld.x * sx, y + bld.y * sy, Math.max(3, bld.w * sx), Math.max(3, bld.h * sy));
+      }
+    }
+    ctx.strokeStyle = "rgba(89, 213, 255, 0.65)";
+    ctx.lineWidth = 1.5;
+    for (const br of world.barriers) {
+      if (br.kind !== "electric") continue;
+      ctx.beginPath();
+      ctx.moveTo(x + br.x1 * sx, y + br.y1 * sy);
+      ctx.lineTo(x + br.x2 * sx, y + br.y2 * sy);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(255, 92, 114, 0.45)";
+    for (const hz of world.hazards) {
+      ctx.beginPath();
+      ctx.arc(x + hz.x * sx, y + hz.y * sy, Math.max(2, hz.r * sx), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Tower
+    ctx.fillStyle = world.tower.active ? "#4df0b8" : "#59d5ff";
+    ctx.beginPath();
+    ctx.arc(x + world.tower.x * sx, y + world.tower.y * sy, world.tower.active ? 4.5 : 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Discovered / decoded / pinged beacons
+    for (const b of world.beacons) {
+      if (!b.decoded && !b.discovered && b.revealed <= 0) continue;
+      ctx.fillStyle = b.decoded ? "#4df0b8" : "#f7b955";
+      ctx.beginPath();
+      ctx.arc(x + b.x * sx, y + b.y * sy, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Revealed anomalies & patrol drones
+    for (const an of world.anomalies) {
+      if (an.revealed <= 0 && dist(player.x, player.y, an.x, an.y) > 360) continue;
+      ctx.fillStyle = "rgba(255, 92, 114, 0.85)";
+      ctx.beginPath();
+      ctx.arc(x + an.x * sx, y + an.y * sy, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const dr of world.drones) {
+      if (!dr.alert && dist(player.x, player.y, dr.x, dr.y) > 480) continue;
+      ctx.fillStyle = dr.alert ? "#ff3b5c" : "#f7b955";
+      ctx.beginPath();
+      ctx.arc(x + dr.x * sx, y + dr.y * sy, dr.alert ? 3.2 : 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Nearby collectible battery items on minimap
+    for (const c of world.cells) {
+      if (c.taken || dist(player.x, player.y, c.x, c.y) > 480) continue;
+      ctx.fillStyle = c.isHeavy ? "#f7b955" : "#4df0b8";
+      ctx.fillRect(x + c.x * sx - 1.5, y + c.y * sy - 1.5, 3, 3);
+    }
+
+    // Player dot
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(x + player.x * sx, y + player.y * sy, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Radar sweep line
+    const sweep = (performance.now() * 0.002) % (Math.PI * 2);
+    ctx.strokeStyle = "rgba(77, 240, 184, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + size / 2, y + size / 2);
+    ctx.lineTo(x + size / 2 + Math.cos(sweep) * size, y + size / 2 + Math.sin(sweep) * size);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // ------------------------------------------------------------
+  // Main Loop
+  // ------------------------------------------------------------
+  function loop(ts) {
+    if (!state.lastFrame) state.lastFrame = ts;
+    const dt = Math.min(0.05, (ts - state.lastFrame) / 1000);
+    state.lastFrame = ts;
+
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+})();
   
