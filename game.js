@@ -556,8 +556,9 @@
       paths.push(makeWindingPath(cx, cy, bx, by, isHidden ? 38 : 48, isHidden));
     }
 
-    // Power cells
-    for (let i = 0; i < cfg.cells; i++) {
+    // Collectible battery items (standard cells + rare heavy packs)
+    const totalCells = cfg.cells + 3;
+    for (let i = 0; i < totalCells; i++) {
       let px, py;
       let tries = 0;
       do {
@@ -568,7 +569,16 @@
         tries < 40 &&
         (dist(px, py, cx, cy) < 130 || !isClearOf(lakes, px, py, 36) || !isClearOf(beacons, px, py, 60))
       );
-      cells.push({ x: px, y: py, r: 14, taken: false, phase: rand(0, Math.PI * 2) });
+      const isHeavy = i % 3 === 0;
+      cells.push({
+        x: px,
+        y: py,
+        r: isHeavy ? 16 : 14,
+        isHeavy,
+        charge: isHeavy ? 45 : 25,
+        taken: false,
+        phase: rand(0, Math.PI * 2),
+      });
     }
 
     // Secret rocky pine grove around the hidden beacon (leaves a walk-in gap facing the path)
@@ -1442,25 +1452,41 @@
       }
     }
 
-    // Passive battery drain (slower near central tower)
+    // Passive radio detector battery drain (recharges near central tower pad)
     const nearTower = dist(player.x, player.y, world.tower.x, world.tower.y) < 110;
     if (nearTower) {
-      player.battery = Math.min(100, player.battery + dt * 9.0);
+      player.battery = Math.min(100, player.battery + dt * 11.0);
     } else {
-      player.battery = Math.max(0, player.battery - dt * 0.58);
+      const drainRate = state.sectorIndex >= 1 ? 1.3 : 1.0;
+      player.battery = Math.max(0, player.battery - dt * drainRate);
     }
 
-    // Power cell pickups
+    // Periodic low-battery chirp warning when <= 22%
+    if (player.battery <= 22 && player.battery > 0) {
+      player.lowBatTimer = (player.lowBatTimer || 0) - dt;
+      if (player.lowBatTimer <= 0) {
+        player.lowBatTimer = 2.6;
+        audio.tone(420, 0.08, "triangle", 0.04, 340);
+      }
+    }
+
+    // Collectible battery pickups
     for (const c of world.cells) {
       if (c.taken) continue;
       c.phase += dt * 3;
-      if (dist(player.x, player.y, c.x, c.y) < player.r + c.r + 6) {
+      if (dist(player.x, player.y, c.x, c.y) < player.r + c.r + 8) {
         c.taken = true;
-        player.battery = Math.min(100, player.battery + 30);
-        state.score += 75;
+        const charge = c.charge || 25;
+        player.battery = Math.min(100, player.battery + charge);
+        state.score += c.isHeavy ? 125 : 75;
         audio.pickup();
-        spawnParticles(c.x, c.y, 16, "#4df0b8", 40, 150, 0.55);
-        showToast("POWER CELL", "+30% BATTERY", "Scanner capacitors recharged.", 2.1);
+        spawnParticles(c.x, c.y, c.isHeavy ? 22 : 16, c.isHeavy ? "#f7b955" : "#4df0b8", 40, 160, 0.6);
+        showToast(
+          c.isHeavy ? "HEAVY BATTERY PACK" : "BATTERY CELL",
+          `+${charge}% DETECTOR PWR`,
+          c.isHeavy ? "High-capacity pack installed!" : "Radio detector recharged.",
+          2.2
+        );
       }
     }
 
@@ -2371,28 +2397,48 @@
       ctx.restore();
     }
 
-    // Power cells
+    // Collectible battery items (standard cells + heavy packs)
     for (const c of world.cells) {
       if (c.taken) continue;
       const bob = Math.sin(c.phase) * 3;
-      const glow = ctx.createRadialGradient(c.x, c.y + bob, 2, c.x, c.y + bob, 28);
-      glow.addColorStop(0, "rgba(77, 240, 184, 0.55)");
-      glow.addColorStop(1, "rgba(77, 240, 184, 0)");
+      const col = c.isHeavy ? "247, 185, 85" : "77, 240, 184";
+      const hex = c.isHeavy ? "#f7b955" : "#4df0b8";
+      const glow = ctx.createRadialGradient(c.x, c.y + bob, 2, c.x, c.y + bob, c.isHeavy ? 34 : 28);
+      glow.addColorStop(0, `rgba(${col}, 0.58)`);
+      glow.addColorStop(1, `rgba(${col}, 0)`);
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(c.x, c.y + bob, 28, 0, Math.PI * 2);
+      ctx.arc(c.x, c.y + bob, c.isHeavy ? 34 : 28, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = "#11362c";
-      ctx.strokeStyle = "#4df0b8";
+      // Battery terminal cap
+      const bw = c.isHeavy ? 20 : 16;
+      const bh = c.isHeavy ? 24 : 20;
+      ctx.fillStyle = hex;
+      ctx.fillRect(c.x - 4, c.y - bh / 2 - 4 + bob, 8, 4);
+
+      // Battery body
+      ctx.fillStyle = c.isHeavy ? "#2a2010" : "#11362c";
+      ctx.strokeStyle = hex;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(c.x - 8, c.y - 10 + bob, 16, 20, 4);
+      ctx.roundRect(c.x - bw / 2, c.y - bh / 2 + bob, bw, bh, 4);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = "#4df0b8";
-      ctx.fillRect(c.x - 4, c.y - 3 + bob, 8, 6);
+      // Charge bars inside battery
+      ctx.fillStyle = hex;
+      const bars = c.isHeavy ? 3 : 2;
+      for (let k = 0; k < bars; k++) {
+        ctx.fillRect(c.x - bw / 2 + 4, c.y + bh / 2 - 6 - k * 5 + bob, bw - 8, 3.5);
+      }
+
+      if (dist(player.x, player.y, c.x, c.y) < 170) {
+        ctx.font = "700 9px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillStyle = hex;
+        ctx.fillText(`+${c.charge || 25}%`, c.x, c.y - bh / 2 - 8 + bob);
+      }
     }
 
     // Signal Beacons + Concentric Weak / Medium / Strong Signal Zones
@@ -3394,6 +3440,13 @@
       ctx.beginPath();
       ctx.arc(x + dr.x * sx, y + dr.y * sy, dr.alert ? 3.2 : 2.3, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Nearby collectible battery items on minimap
+    for (const c of world.cells) {
+      if (c.taken || dist(player.x, player.y, c.x, c.y) > 480) continue;
+      ctx.fillStyle = c.isHeavy ? "#f7b955" : "#4df0b8";
+      ctx.fillRect(x + c.x * sx - 1.5, y + c.y * sy - 1.5, 3, 3);
     }
 
     // Player dot
