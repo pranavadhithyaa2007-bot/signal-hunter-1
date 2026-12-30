@@ -52,6 +52,9 @@
   const overlayEnd = document.getElementById("overlay-end");
 
   const btnStart = document.getElementById("btn-start");
+  const btnLvl1 = document.getElementById("btn-lvl-1");
+  const btnLvl2 = document.getElementById("btn-lvl-2");
+  const lvl2StatusEl = document.getElementById("lvl-2-status");
   const btnResume = document.getElementById("btn-resume");
   const btnRestart = document.getElementById("btn-restart");
   const btnNextSector = document.getElementById("btn-next-sector");
@@ -125,35 +128,39 @@
       ],
     },
     {
-      code: "SECTOR 02",
-      name: "Sunken Dune Array",
+      code: "LEVEL 2",
+      name: "Dark Mountain Ridge",
       worldW: 2300,
       worldH: 1650,
       beacons: 4,
       cells: 6,
       anomalies: 4,
-      trees: 32,
-      rocks: 42,
+      trees: 36,
+      rocks: 58,
       lakes: 2,
       palette: {
-        groundA: "#221a14",
-        groundB: "#2d2219",
-        grid: "rgba(247, 185, 85, 0.055)",
-        water: "#132e35",
-        waterEdge: "rgba(96, 200, 215, 0.25)",
-        treeDark: "#241b12",
-        treeMid: "#3c3220",
-        treeLight: "#5b4a2f",
-        rock: "#4d3d31",
-        rockHi: "#705947",
-        ambient: "rgba(18, 10, 6, 0.56)",
-        firefly: "#ffd384",
+        groundA: "#0c0f16",
+        groundB: "#171d29",
+        pathEdge: "#181f2c",
+        pathFill: "#2d3748",
+        pathInner: "#435169",
+        grid: "rgba(130, 170, 235, 0.055)",
+        water: "#0a1c2e",
+        waterEdge: "rgba(120, 195, 255, 0.34)",
+        treeDark: "#0b111a",
+        treeMid: "#192638",
+        treeLight: "#2c405c",
+        rock: "#2a3140",
+        rockHi: "#56637a",
+        moss: "#28404a",
+        ambient: "rgba(4, 6, 13, 0.7)",
+        firefly: "#9ec5ff",
       },
       logs: [
-        ["DELTA", "Solar array half-buried. Static surges growing."],
-        ["ECHO", "Do not drift into the crimson storm cells."],
-        ["FOXTROT", "Old surveyor camp confirmed safe to cross."],
-        ["GOLF", "All desert dishes aligned. Tower link active."],
+        ["RIDGE", "Storm clouds pressing over the obsidian peaks."],
+        ["SUMMIT", "Cold wind interference — sweep slowly to hold carrier lock."],
+        ["CRAG", "Abandoned weather relay found above the north scree."],
+        ["OBSIDIAN", "Hidden mountain transmitter located near the jagged ridge!"],
       ],
     },
     {
@@ -292,9 +299,19 @@
   // ------------------------------------------------------------
   // Game State
   // ------------------------------------------------------------
+  // Load saved level unlock progress
+  let savedUnlocked = 1;
+  try {
+    savedUnlocked = Math.max(1, parseInt(localStorage.getItem("signalHunterUnlockedLevel") || "1", 10) || 1);
+  } catch {
+    savedUnlocked = 1;
+  }
+
   const state = {
     mode: "title", // title | playing | paused | sector_clear | game_over | victory
     sectorIndex: 0,
+    selectedLevel: 0,
+    unlockedLevel: savedUnlocked,
     score: 0,
     totalDecoded: 0,
     timeElapsed: 0,
@@ -837,6 +854,36 @@
     spawnParticles(player.x, player.y, 12, "#59d5ff", 50, 140, 0.4);
   }
 
+  function updateLevelSelectUI() {
+    const lvl2Unlocked = state.unlockedLevel >= 2;
+    if (btnLvl2) {
+      btnLvl2.disabled = !lvl2Unlocked;
+      btnLvl2.classList.toggle("locked", !lvl2Unlocked);
+    }
+    if (lvl2StatusEl) {
+      lvl2StatusEl.textContent = lvl2Unlocked ? "UNLOCKED" : "LOCKED";
+      lvl2StatusEl.classList.toggle("unlocked", lvl2Unlocked);
+    }
+    if (btnLvl1) btnLvl1.classList.toggle("selected", state.selectedLevel === 0);
+    if (btnLvl2) btnLvl2.classList.toggle("selected", state.selectedLevel === 1 && lvl2Unlocked);
+    if (btnStart) {
+      btnStart.textContent = state.selectedLevel === 1 && lvl2Unlocked ? "DEPLOY TO LEVEL 2" : "DEPLOY TO LEVEL 1";
+    }
+  }
+
+  function unlockNextLevel(completedIndex) {
+    const nextNum = completedIndex + 2;
+    if (nextNum > state.unlockedLevel) {
+      state.unlockedLevel = nextNum;
+      try {
+        localStorage.setItem("signalHunterUnlockedLevel", String(state.unlockedLevel));
+      } catch {
+        // Ignore storage errors in restricted contexts
+      }
+    }
+    updateLevelSelectUI();
+  }
+
   function activateHiddenTransmitter(b) {
     if (!b || b.decoded || state.mode !== "playing") return;
     b.discovered = true;
@@ -849,28 +896,46 @@
     audio.towerReady();
     spawnParticles(b.x, b.y, 44, "#4df0b8", 65, 240, 1.0);
     spawnParticles(b.x, b.y, 26, "#f7b955", 45, 190, 0.85);
+    audio.setStatic(0);
+
+    // Completing Level 1 unlocks Level 2 (Dark Mountain) and shows the transition overlay
+    if (state.sectorIndex === 0) {
+      unlockNextLevel(0);
+      state.mode = "sector_clear";
+      showToast(
+        "TRANSMITTER ACTIVATED",
+        "LEVEL 2 UNLOCKED!",
+        "Pine Forest cleared. Dark Mountain Ridge is now unlocked!",
+        5.0
+      );
+      updateHud();
+      openSectorClearOverlay(true);
+      return;
+    }
+
     showToast(
       "TRANSMITTER ACTIVATED",
       "MISSION COMPLETE!",
-      "Hidden radio transmitter is online. Signal restored across the forest!",
+      "Hidden radio transmitter is online. Signal restored across the mountains!",
       5.0
     );
     state.mode = "victory";
-    audio.setStatic(0);
     updateHud();
     openEndOverlay(true, "transmitter");
   }
 
-  function startGame() {
+  function startGame(levelIdx = state.selectedLevel) {
     audio.init();
-    state.sectorIndex = 0;
+    const safeIdx = levelIdx === 1 && state.unlockedLevel >= 2 ? 1 : 0;
+    state.selectedLevel = safeIdx;
+    state.sectorIndex = safeIdx;
     state.score = 0;
     state.totalDecoded = 0;
     state.timeElapsed = 0;
     state.pingsUsed = 0;
     hideOverlays();
     setHudVisible(true);
-    buildSector(0);
+    buildSector(safeIdx);
     state.mode = "playing";
   }
 
@@ -968,14 +1033,29 @@
     { passive: false }
   );
 
-  btnStart.addEventListener("click", startGame);
+  if (btnLvl1) {
+    btnLvl1.addEventListener("click", () => {
+      state.selectedLevel = 0;
+      updateLevelSelectUI();
+    });
+  }
+  if (btnLvl2) {
+    btnLvl2.addEventListener("click", () => {
+      if (state.unlockedLevel >= 2) {
+        state.selectedLevel = 1;
+        updateLevelSelectUI();
+      }
+    });
+  }
+  btnStart.addEventListener("click", () => startGame(state.selectedLevel));
   btnResume.addEventListener("click", togglePause);
   btnRestart.addEventListener("click", restartSector);
   btnNextSector.addEventListener("click", nextSector);
   btnRetry.addEventListener("click", () => {
-    if (state.mode === "victory") startGame();
+    if (state.mode === "victory") startGame(0);
     else restartSector();
   });
+  updateLevelSelectUI();
   btnMute.addEventListener("click", toggleMute);
   btnPause.addEventListener("click", togglePause);
 
@@ -1440,14 +1520,24 @@
     updateHud();
   }
 
-  function openSectorClearOverlay() {
+  function openSectorClearOverlay(unlockedLevel2 = false) {
     const cfg = SECTORS[state.sectorIndex];
-    sectorClearKickerEl.textContent = "UPLINK ESTABLISHED";
-    sectorClearTitleEl.textContent = `${cfg.code} CLEAR`;
+    if (unlockedLevel2) {
+      sectorClearKickerEl.textContent = "LEVEL 2 UNLOCKED";
+      sectorClearTitleEl.textContent = "LEVEL 1 CLEAR!";
+      btnNextSector.textContent = "PLAY LEVEL 2: DARK MOUNTAIN";
+    } else {
+      sectorClearKickerEl.textContent = "UPLINK ESTABLISHED";
+      sectorClearTitleEl.textContent = `${cfg.code} CLEAR`;
+      btnNextSector.textContent = "NEXT SECTOR";
+    }
+    const mins = Math.floor(state.sectorTime / 60);
+    const secs = Math.floor(state.sectorTime % 60);
+    const formattedTime = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
     sectorSummaryEl.innerHTML = `
-      <div class="summary-cell"><div class="lbl">SECTOR TIME</div><div class="val">${state.sectorTime.toFixed(1)}s</div></div>
+      <div class="summary-cell"><div class="lbl">TIME</div><div class="val">${formattedTime}</div></div>
       <div class="summary-cell"><div class="lbl">BATTERY LEFT</div><div class="val">${Math.round(player.battery)}%</div></div>
-      <div class="summary-cell"><div class="lbl">BEACONS</div><div class="val">${cfg.beacons}/${cfg.beacons}</div></div>
+      <div class="summary-cell"><div class="lbl">DECODED</div><div class="val">${state.totalDecoded}</div></div>
       <div class="summary-cell"><div class="lbl">SCORE</div><div class="val">${state.score}</div></div>
     `;
     overlaySector.classList.remove("hidden");

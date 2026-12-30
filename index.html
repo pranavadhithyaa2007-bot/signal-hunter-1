@@ -154,8 +154,20 @@
           <div class="key-item"><kbd>Shift</kbd><span>Quick Dash</span></div>
           <div class="key-item"><kbd>M / P</kbd><span>Audio / Pause</span></div>
         </div>
+        <div class="level-select" id="level-select" aria-label="Select level">
+          <button id="btn-lvl-1" class="level-card selected" data-level="0" type="button">
+            <span class="level-code">LEVEL 1</span>
+            <span class="level-name">Pine Forest</span>
+            <span class="level-status unlocked">READY</span>
+          </button>
+          <button id="btn-lvl-2" class="level-card locked" data-level="1" type="button" disabled>
+            <span class="level-code">LEVEL 2</span>
+            <span class="level-name">Dark Mountain</span>
+            <span class="level-status" id="lvl-2-status">LOCKED</span>
+          </button>
+        </div>
         <div class="btn-row">
-          <button id="btn-start" class="primary-btn">DEPLOY TO SECTOR 01</button>
+          <button id="btn-start" class="primary-btn">DEPLOY TO LEVEL 1</button>
         </div>
       </div>
     </div>
