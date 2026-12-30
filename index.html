@@ -196,6 +196,47 @@
       </div>
     </div>
 
+    <!-- Frequency-Matching Puzzle Overlay -->
+    <div id="overlay-puzzle" class="overlay hidden" aria-label="Frequency matching puzzle">
+      <div class="modal-card puzzle-card">
+        <div class="kicker">TRANSMITTER HARMONIC LOCK</div>
+        <h2 class="modal-title" id="puzzle-title">MATCH SIGNAL</h2>
+        <p class="puzzle-sub">Align the emerald carrier wave with the amber target wave to unlock and activate the transmitter.</p>
+        <div class="puzzle-scope-box">
+          <canvas id="puzzleCanvas" width="420" height="128"></canvas>
+          <div class="puzzle-legend">
+            <span class="leg-target">— TARGET</span>
+            <span class="leg-player">— YOUR SIGNAL</span>
+            <span id="puzzle-match-pct" class="leg-match">MATCH 0%</span>
+          </div>
+        </div>
+        <div class="puzzle-sliders">
+          <label class="p-row">
+            <span class="p-lbl">FREQ</span>
+            <input id="puz-freq" type="range" min="1" max="10" step="0.1" value="5" />
+            <span id="puz-freq-val" class="p-val">5.0</span>
+            <span id="puz-freq-pill" class="lock-pill">ADJ</span>
+          </label>
+          <label class="p-row">
+            <span class="p-lbl">PHASE</span>
+            <input id="puz-phase" type="range" min="0" max="6.28" step="0.05" value="1" />
+            <span id="puz-phase-val" class="p-val">57°</span>
+            <span id="puz-phase-pill" class="lock-pill">ADJ</span>
+          </label>
+          <label class="p-row">
+            <span class="p-lbl">AMP</span>
+            <input id="puz-amp" type="range" min="0.4" max="1.0" step="0.02" value="0.6" />
+            <span id="puz-amp-val" class="p-val">60%</span>
+            <span id="puz-amp-pill" class="lock-pill">ADJ</span>
+          </label>
+        </div>
+        <div class="btn-row">
+          <button id="btn-puzzle-cancel" class="secondary-btn">BACK</button>
+          <button id="btn-puzzle-confirm" class="primary-btn" disabled>ALIGN WAVE TO LOCK</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Victory / Game Over Overlay -->
     <div id="overlay-end" class="overlay hidden">
       <div class="modal-card compact-card">

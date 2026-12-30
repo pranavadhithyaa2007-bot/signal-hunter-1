@@ -49,7 +49,23 @@
   const overlayStart = document.getElementById("overlay-start");
   const overlayPause = document.getElementById("overlay-pause");
   const overlaySector = document.getElementById("overlay-sector");
+  const overlayPuzzle = document.getElementById("overlay-puzzle");
   const overlayEnd = document.getElementById("overlay-end");
+
+  const puzzleCanvas = document.getElementById("puzzleCanvas");
+  const puzzleCtx = puzzleCanvas ? puzzleCanvas.getContext("2d") : null;
+  const puzFreqEl = document.getElementById("puz-freq");
+  const puzPhaseEl = document.getElementById("puz-phase");
+  const puzAmpEl = document.getElementById("puz-amp");
+  const puzFreqValEl = document.getElementById("puz-freq-val");
+  const puzPhaseValEl = document.getElementById("puz-phase-val");
+  const puzAmpValEl = document.getElementById("puz-amp-val");
+  const puzFreqPillEl = document.getElementById("puz-freq-pill");
+  const puzPhasePillEl = document.getElementById("puz-phase-pill");
+  const puzAmpPillEl = document.getElementById("puz-amp-pill");
+  const puzzleMatchPctEl = document.getElementById("puzzle-match-pct");
+  const btnPuzzleCancel = document.getElementById("btn-puzzle-cancel");
+  const btnPuzzleConfirm = document.getElementById("btn-puzzle-confirm");
 
   const btnStart = document.getElementById("btn-start");
   const btnLvl1 = document.getElementById("btn-lvl-1");
@@ -373,6 +389,7 @@
     overlayStart.classList.add("hidden");
     overlayPause.classList.add("hidden");
     overlaySector.classList.add("hidden");
+    if (overlayPuzzle) overlayPuzzle.classList.add("hidden");
     overlayEnd.classList.add("hidden");
   }
 

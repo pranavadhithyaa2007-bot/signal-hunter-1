@@ -882,6 +882,85 @@ body {
   color: var(--accent);
 }
 
+/* Frequency-Matching Puzzle */
+.puzzle-card {
+  max-width: 480px;
+}
+
+.puzzle-sub {
+  margin: 0 0 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.puzzle-scope-box {
+  background: rgba(3, 10, 12, 0.92);
+  border: 1px solid rgba(77, 240, 184, 0.35);
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 16px;
+}
+
+#puzzleCanvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 6px;
+}
+
+.puzzle-legend {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  margin-top: 8px;
+}
+
+.leg-target { color: var(--amber); }
+.leg-player { color: var(--accent); }
+.leg-match { color: var(--cyan); font-weight: 700; }
+
+.puzzle-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.p-row {
+  display: grid;
+  grid-template-columns: 48px 1fr 48px 50px;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.p-lbl {
+  color: var(--muted);
+  text-align: left;
+  letter-spacing: 0.08em;
+}
+
+.p-val {
+  color: var(--text);
+  text-align: right;
+}
+
+.p-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.primary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
 .btn-row {
   display: flex;
   gap: 10px;
