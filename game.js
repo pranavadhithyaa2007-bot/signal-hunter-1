@@ -1590,6 +1590,35 @@
       }
     }
 
+    // Compute radio interference from EM storms, electric fences & voltage hazards
+    let interference = state.sectorIndex >= 1 ? 0.08 : 0.0;
+    for (const an of world.anomalies) {
+      const ad = dist(player.x, player.y, an.x, an.y);
+      const jamRange = an.r + 195;
+      if (ad < jamRange) {
+        interference = Math.max(interference, clamp(1 - (ad - an.r) / 195, 0, 1));
+      }
+    }
+    for (const hz of world.hazards) {
+      const hd = dist(player.x, player.y, hz.x, hz.y);
+      if (hd < hz.r + 80) {
+        const str = hz.kind === "voltage" ? 0.65 : 0.25;
+        interference = Math.max(interference, str * clamp(1 - (hd - hz.r) / 80, 0, 1));
+      }
+    }
+    for (const br of world.barriers) {
+      if (br.kind !== "electric") continue;
+      const bd = dist(player.x, player.y, br.cx, br.cy);
+      if (bd < br.len * 0.55 + 75) {
+        interference = Math.max(interference, 0.36 * clamp(1 - bd / (br.len * 0.55 + 75), 0, 1));
+      }
+    }
+    player.interference = interference;
+
+    // Apply erratic jitter to displayed signal readings under interference
+    const jitter = interference > 0.05 ? (Math.sin(state.timeElapsed * 27) * 0.55 + (Math.random() - 0.5)) * interference * 0.38 : 0;
+    player.displaySignal = clamp(bestSignal + jitter, 0, 1);
+
     const prevZone = player.signalZone || "NONE";
     player.signalTrend = bestSignal - (player.prevSignal || 0);
     player.prevSignal = player.prevSignal + (bestSignal - player.prevSignal) * Math.min(1, dt * 3.5);
@@ -1622,7 +1651,11 @@
       audio.beepCooldown = clamp(1.15 - bestSignal * 0.85, 0.22, 1.0);
       audio.tone(520 + bestSignal * 520, 0.06, "sine", 0.03 + bestSignal * 0.025);
     }
-    audio.setStatic(bestBeacon ? clamp(1 - bestSignal * 0.85, 0.12, 1) : 0.2);
+    audio.setStatic(
+      bestBeacon
+        ? clamp((1 - bestSignal * 0.85) + (player.interference || 0) * 0.85, 0.12, 1.3)
+        : 0.2 + (player.interference || 0) * 0.75
+    );
 
     // Anomalies (patrolling static storms)
     for (const an of world.anomalies) {
@@ -1887,19 +1920,28 @@
       bearingTxtEl.textContent = "---°";
     }
 
-    const sigVal = player.bestBeacon ? clamp(player.bestSignal, 0, 1) : world.tower.active ? 1 : 0;
+    const jam = player.interference || 0;
+    const unstable = jam >= 0.32;
+    const sigVal = player.bestBeacon
+      ? clamp(player.displaySignal !== undefined ? player.displaySignal : player.bestSignal, 0, 1)
+      : world.tower.active
+        ? 1
+        : 0;
     const sigPct = Math.round(sigVal * 100);
     const activeCount = Math.round(sigVal * signalMeterSegs.length);
-    const levelClass = sigVal >= 0.72 ? "high" : sigVal >= 0.36 ? "mid" : "low";
-    strengthPctEl.textContent = `${sigPct}%`;
-    strengthPctEl.style.color = sigVal >= 0.72 ? "#4df0b8" : sigVal >= 0.36 ? "#f7b955" : "#59d5ff";
+    const levelClass = unstable ? "mid" : sigVal >= 0.72 ? "high" : sigVal >= 0.36 ? "mid" : "low";
+    strengthPctEl.textContent = unstable ? `${sigPct}% !` : `${sigPct}%`;
+    strengthPctEl.style.color = unstable ? "#ff5c72" : sigVal >= 0.72 ? "#4df0b8" : sigVal >= 0.36 ? "#f7b955" : "#59d5ff";
     signalMeterSegs.forEach((seg, i) => {
       seg.className = "meter-seg";
       if (i < activeCount) seg.classList.add("active", levelClass);
     });
 
     signalTrendEl.className = "signal-trend";
-    if (!player.bestBeacon) {
+    if (jam >= 0.45) {
+      signalTrendEl.textContent = "⚠ INTERFERENCE";
+      signalTrendEl.classList.add("cold");
+    } else if (!player.bestBeacon) {
       signalTrendEl.textContent = world.tower.active ? "TOWER SIGNAL" : "NO SIGNAL";
       if (world.tower.active) signalTrendEl.classList.add("hot");
     } else if (player.signalZone === "STRONG") {
@@ -1950,11 +1992,12 @@
       const dx = compassTarget.x - player.x;
       const dy = compassTarget.y - player.y;
       const dMeters = Math.max(0, Math.round(Math.hypot(dx, dy) / 6));
+      const wobble = (player.interference || 0) >= 0.3 ? Math.sin(performance.now() * 0.03) * player.interference * 22 : 0;
       // Angle where 0° = North (up), 90° = East (right)
-      const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 90 + 360) % 360;
+      const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 90 + wobble + 360) % 360;
       compassNeedleEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
       compassDegEl.textContent = `${String(Math.round(deg) % 360).padStart(3, "0")}°`;
-      compassDistEl.textContent = `${dMeters}m`;
+      compassDistEl.textContent = (player.interference || 0) >= 0.6 ? "??m" : `${dMeters}m`;
 
       if (isTowerTarget) {
         compassTargetEl.textContent = "RELAY TOWER";
@@ -1987,21 +2030,22 @@
     }
     scopeCtx.stroke();
 
-    const sig = player.bestSignal || 0;
+    const sig = player.displaySignal !== undefined ? player.displaySignal : (player.bestSignal || 0);
+    const jam = player.interference || 0;
     const t = performance.now() * 0.008;
-    const locked = player.bestBeacon && player.bestFreqDiff <= 0.7;
+    const locked = player.bestBeacon && player.bestFreqDiff <= 0.7 && jam < 0.4;
 
-    scopeCtx.strokeStyle = locked ? "#4df0b8" : sig > 0.28 ? "#f7b955" : "#59d5ff";
-    scopeCtx.lineWidth = 1.8;
+    scopeCtx.strokeStyle = jam >= 0.45 ? "#ff5c72" : locked ? "#4df0b8" : sig > 0.28 ? "#f7b955" : "#59d5ff";
+    scopeCtx.lineWidth = jam >= 0.45 ? 2.1 : 1.8;
     scopeCtx.beginPath();
     for (let x = 0; x <= w; x += 2) {
       const nx = x / w;
-      const noiseAmp = (1 - sig) * 14 + 1.5;
+      const noiseAmp = (1 - sig) * 14 + 1.5 + jam * 20;
       const noise = (Math.sin(x * 0.9 + t * 5) * 0.5 + (Math.random() - 0.5)) * noiseAmp;
       const carrierAmp = 5 + sig * 18;
       const carrier = Math.sin(nx * Math.PI * (4 + sig * 6) + t * 2.2) * carrierAmp;
       const env = Math.sin(nx * Math.PI);
-      const y = h / 2 + (carrier + noise * (1 - sig * 0.65)) * (0.35 + 0.65 * env);
+      const y = h / 2 + (carrier + noise * (1 - sig * 0.55 + jam * 0.7)) * (0.35 + 0.65 * env);
       if (x === 0) scopeCtx.moveTo(x, y);
       else scopeCtx.lineTo(x, y);
     }
