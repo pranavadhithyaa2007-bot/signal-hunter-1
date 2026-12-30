@@ -169,13 +169,49 @@ body {
   box-shadow: 0 0 10px rgba(77, 240, 184, 0.8);
 }
 
+.mission-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(88, 224, 189, 0.16);
+}
+
+.mission-status {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--cyan);
+  white-space: nowrap;
+}
+
+.mission-status.amber {
+  color: var(--amber);
+}
+
+.mission-status.ready {
+  color: var(--accent);
+  text-shadow: 0 0 8px rgba(77, 240, 184, 0.45);
+}
+
+.mission-status.danger {
+  color: var(--danger);
+}
+
 #hud-top-right {
   top: 16px;
   right: 16px;
   padding: 10px 14px;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+}
+
+.hud-divider {
+  width: 1px;
+  height: 28px;
+  background: rgba(88, 224, 189, 0.22);
 }
 
 .score-box {
@@ -188,6 +224,14 @@ body {
 .score-box .stat-label {
   width: auto;
   font-size: 10px;
+}
+
+.timer-val {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--cyan);
+  letter-spacing: 0.06em;
 }
 
 .score-val {

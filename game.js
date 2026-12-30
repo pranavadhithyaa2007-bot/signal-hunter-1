@@ -27,6 +27,8 @@
   const batteryValEl = document.getElementById("battery-val");
   const signalDotsEl = document.getElementById("signal-dots");
   const signalCountEl = document.getElementById("signal-count");
+  const missionStatusEl = document.getElementById("mission-status");
+  const timerValEl = document.getElementById("timer-val");
   const scoreValEl = document.getElementById("score-val");
 
   const freqValEl = document.getElementById("freq-val");
@@ -1461,6 +1463,47 @@
     });
 
     scoreValEl.textContent = String(state.score).padStart(4, "0");
+
+    // Formatted mission timer (MM:SS)
+    const totalSecs = Math.max(0, Math.floor(state.sectorTime));
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
+    if (timerValEl) {
+      timerValEl.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    }
+
+    // Live mission status
+    if (missionStatusEl) {
+      missionStatusEl.className = "mission-status";
+      const remaining = world.beacons.length - decodedCount;
+      const hiddenBeacon = world.beacons.find((b) => b.isHidden && !b.decoded);
+      if (state.mode === "paused") {
+        missionStatusEl.textContent = "PAUSED";
+        missionStatusEl.classList.add("amber");
+      } else if (state.mode === "sector_clear") {
+        missionStatusEl.textContent = "SECTOR CLEAR";
+        missionStatusEl.classList.add("ready");
+      } else if (state.mode === "victory") {
+        missionStatusEl.textContent = "MISSION COMPLETE";
+        missionStatusEl.classList.add("ready");
+      } else if (state.mode === "game_over") {
+        missionStatusEl.textContent = "MISSION FAILED";
+        missionStatusEl.classList.add("danger");
+      } else if (world.tower.active) {
+        missionStatusEl.textContent = "EXTRACT AT TOWER";
+        missionStatusEl.classList.add("ready");
+      } else if (hiddenBeacon && !hiddenBeacon.discovered) {
+        missionStatusEl.textContent = `FIND TRANSMITTER (${remaining} LEFT)`;
+        missionStatusEl.classList.add("amber");
+      } else if (player.signalZone === "STRONG") {
+        missionStatusEl.textContent = "DECODING SIGNAL...";
+        missionStatusEl.classList.add("ready");
+      } else if (remaining > 0) {
+        missionStatusEl.textContent = `DECODE ${remaining} SIGNAL${remaining > 1 ? "S" : ""}`;
+      } else {
+        missionStatusEl.textContent = "ACTIVE";
+      }
+    }
 
     // Tuner readout
     freqValEl.textContent = player.freq.toFixed(1);

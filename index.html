@@ -28,6 +28,10 @@
         <div id="signal-dots" class="signal-dots"></div>
         <span id="signal-count" class="stat-val">0/3</span>
       </div>
+      <div class="mission-row">
+        <span class="stat-label">OBJ</span>
+        <span id="mission-status" class="mission-status">LOCATE BEACONS</span>
+      </div>
     </div>
 
     <!-- Top-center Compass Indicator -->
@@ -53,8 +57,13 @@
       </div>
     </div>
 
-    <!-- Top-right controls / audio / score -->
+    <!-- Top-right controls / audio / score / timer -->
     <div id="hud-top-right" class="hud-panel hidden">
+      <div class="score-box">
+        <span class="stat-label">TIME</span>
+        <span id="timer-val" class="timer-val">00:00</span>
+      </div>
+      <div class="hud-divider"></div>
       <div class="score-box">
         <span class="stat-label">SCORE</span>
         <span id="score-val" class="score-val">0000</span>
