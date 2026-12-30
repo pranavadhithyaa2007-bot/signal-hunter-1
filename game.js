@@ -404,6 +404,7 @@
     const barriers = [];
     const buildings = [];
     const hazards = [];
+    const drones = [];
     const lakes = [];
     const beacons = [];
     const paths = [];
@@ -787,6 +788,50 @@
       }
     }
 
+    // Standalone dangerous electric zones (in both Level 1 & Level 2)
+    const eZoneCount = index === 0 ? 3 : 4;
+    for (let i = 0; i < eZoneCount; i++) {
+      let tries = 0;
+      while (tries < 35) {
+        tries++;
+        const ex = rand(180, cfg.worldW - 180);
+        const ey = rand(180, cfg.worldH - 180);
+        if (
+          dist(ex, ey, cx, cy) < (index === 1 ? 390 : 210) ||
+          !isClearOf(beacons, ex, ey, 115) ||
+          !isClearOf(cells, ex, ey, 70) ||
+          !isClearOf(lakes, ex, ey, 65)
+        ) {
+          continue;
+        }
+        hazards.push({ x: ex, y: ey, r: rand(44, 58), kind: "voltage", phase: rand(0, Math.PI * 2) });
+        break;
+      }
+    }
+
+    // Moving autonomous patrol drones with sweeping scanner cones
+    const droneCount = index === 0 ? 2 : 4;
+    for (let i = 0; i < droneCount; i++) {
+      const ang = (i / droneCount) * Math.PI * 2 + rand(-0.3, 0.3);
+      const orbitR = rand(index === 1 ? 380 : 290, Math.min(cfg.worldW, cfg.worldH) * 0.4);
+      const dx = clamp(cx + Math.cos(ang) * orbitR, 180, cfg.worldW - 180);
+      const dy = clamp(cy + Math.sin(ang) * orbitR, 180, cfg.worldH - 180);
+      drones.push({
+        x: dx,
+        y: dy,
+        homeX: dx,
+        homeY: dy,
+        patrolR: rand(150, 260),
+        patrolAng: rand(0, Math.PI * 2),
+        speed: index === 1 ? rand(1.05, 1.38) : rand(0.75, 1.0),
+        heading: rand(0, Math.PI * 2),
+        rotor: rand(0, Math.PI * 2),
+        coneR: index === 1 ? 155 : 132,
+        alert: false,
+        alertTimer: 0,
+      });
+    }
+
     // Static anomalies (patrolling EM storms)
     for (let i = 0; i < cfg.anomalies; i++) {
       const ang = (i / Math.max(1, cfg.anomalies)) * Math.PI * 2 + rand(-0.4, 0.4);
@@ -865,6 +910,7 @@
       barriers,
       buildings,
       hazards,
+      drones,
       lakes,
       beacons,
       paths,
@@ -1684,6 +1730,51 @@
           state.shake = Math.max(state.shake, 7);
           audio.damage();
           spawnParticles(player.x, player.y, 10, "#ff5c72", 40, 140, 0.4);
+        }
+      }
+    }
+
+    // Autonomous patrol drones (sweeping scanner cones & pursuit alert)
+    for (const dr of world.drones) {
+      dr.rotor += dt * 24;
+      const dToP = dist(dr.x, dr.y, player.x, player.y);
+      const angToP = Math.atan2(player.y - dr.y, player.x - dr.x);
+      const inCone = dToP < dr.coneR && Math.abs(angleDiff(dr.heading, angToP)) < 0.48;
+
+      if (inCone) {
+        if (!dr.alert) audio.tone(720, 0.14, "sawtooth", 0.045, 520);
+        dr.alert = true;
+        dr.alertTimer = 1.6;
+      } else if (dr.alertTimer > 0) {
+        dr.alertTimer -= dt;
+        if (dr.alertTimer <= 0) dr.alert = false;
+      }
+
+      if (dr.alert) {
+        // Turn and pursue player smoothly
+        dr.heading += angleDiff(angToP, dr.heading) * Math.min(1, dt * 4.5);
+        const chaseSp = 128;
+        dr.x = clamp(dr.x + Math.cos(angToP) * chaseSp * dt, 70, world.cfg.worldW - 70);
+        dr.y = clamp(dr.y + Math.sin(angToP) * chaseSp * dt, 70, world.cfg.worldH - 70);
+        player.interference = Math.max(player.interference || 0, 0.42);
+      } else {
+        // Smooth figure-8 / elliptical patrol route
+        dr.patrolAng += dt * dr.speed * 0.65;
+        const tx = clamp(dr.homeX + Math.cos(dr.patrolAng) * dr.patrolR, 120, world.cfg.worldW - 120);
+        const ty = clamp(dr.homeY + Math.sin(dr.patrolAng * 2) * (dr.patrolR * 0.55), 120, world.cfg.worldH - 120);
+        const ang = Math.atan2(ty - dr.y, tx - dr.x);
+        dr.x += (tx - dr.x) * Math.min(1, dt * 2.2);
+        dr.y += (ty - dr.y) * Math.min(1, dt * 2.2);
+        dr.heading += angleDiff(ang, dr.heading) * Math.min(1, dt * 3.5);
+      }
+
+      if (dToP < player.r + 22 && player.dashTimer <= 0) {
+        player.battery = Math.max(0, player.battery - dt * 22);
+        if (player.hurtTimer <= 0) {
+          player.hurtTimer = 0.5;
+          state.shake = Math.max(state.shake, 7.5);
+          audio.damage();
+          spawnParticles(player.x, player.y, 12, "#ff5c72", 45, 160, 0.42);
         }
       }
     }
@@ -3093,6 +3184,78 @@
       ctx.stroke();
     }
 
+    // Moving Patrol Drones & Sweeping Scanner Cones
+    for (const dr of world.drones) {
+      if (Math.abs(dr.x - cam.x) > state.viewW * 0.72 || Math.abs(dr.y - cam.y) > state.viewH * 0.72) continue;
+      ctx.save();
+
+      // Searchlight cone
+      const coneGrad = ctx.createRadialGradient(dr.x, dr.y, 10, dr.x, dr.y, dr.coneR);
+      if (dr.alert) {
+        coneGrad.addColorStop(0, "rgba(255, 72, 96, 0.42)");
+        coneGrad.addColorStop(1, "rgba(255, 72, 96, 0)");
+      } else {
+        coneGrad.addColorStop(0, "rgba(247, 185, 85, 0.28)");
+        coneGrad.addColorStop(1, "rgba(247, 185, 85, 0)");
+      }
+      ctx.fillStyle = coneGrad;
+      ctx.beginPath();
+      ctx.moveTo(dr.x, dr.y);
+      ctx.arc(dr.x, dr.y, dr.coneR, dr.heading - 0.46, dr.heading + 0.46);
+      ctx.closePath();
+      ctx.fill();
+
+      // Ground hover shadow
+      ctx.fillStyle = "rgba(0, 0, 0, 0.34)";
+      ctx.beginPath();
+      ctx.ellipse(dr.x, dr.y + 18, 16, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Quadcopter chassis & spinning rotors
+      const bob = Math.sin(now * 6 + dr.rotor * 0.1) * 2.5;
+      ctx.translate(dr.x, dr.y + bob);
+      ctx.rotate(dr.heading);
+
+      ctx.strokeStyle = "#5f7087";
+      ctx.lineWidth = 3;
+      const arms = [[-13, -13], [13, -13], [-13, 13], [13, 13]];
+      for (const [ax, ay] of arms) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(ax, ay);
+        ctx.stroke();
+
+        // Rotor guard & spinning blur
+        ctx.strokeStyle = "rgba(180, 215, 255, 0.45)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(ax, ay, 7.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = dr.alert ? "rgba(255, 92, 114, 0.85)" : "rgba(120, 215, 255, 0.7)";
+        ctx.beginPath();
+        ctx.arc(ax, ay, 6.2, dr.rotor, dr.rotor + 2.2);
+        ctx.stroke();
+        ctx.strokeStyle = "#5f7087";
+        ctx.lineWidth = 3;
+      }
+
+      ctx.fillStyle = "#1c2430";
+      ctx.strokeStyle = dr.alert ? "#ff5c72" : "#f7b955";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-8, -7, 16, 14, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Eye LED
+      ctx.fillStyle = dr.alert ? "#ff5c72" : "#59d5ff";
+      ctx.beginPath();
+      ctx.arc(5, 0, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
     // Fireflies
     for (const f of world.fireflies) {
       if (Math.abs(f.x - cam.x) > state.viewW * 0.6 || Math.abs(f.y - cam.y) > state.viewH * 0.6) continue;
@@ -3217,12 +3380,19 @@
       ctx.fill();
     }
 
-    // Revealed anomalies
+    // Revealed anomalies & patrol drones
     for (const an of world.anomalies) {
       if (an.revealed <= 0 && dist(player.x, player.y, an.x, an.y) > 360) continue;
       ctx.fillStyle = "rgba(255, 92, 114, 0.85)";
       ctx.beginPath();
       ctx.arc(x + an.x * sx, y + an.y * sy, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const dr of world.drones) {
+      if (!dr.alert && dist(player.x, player.y, dr.x, dr.y) > 480) continue;
+      ctx.fillStyle = dr.alert ? "#ff3b5c" : "#f7b955";
+      ctx.beginPath();
+      ctx.arc(x + dr.x * sx, y + dr.y * sy, dr.alert ? 3.2 : 2.3, 0, Math.PI * 2);
       ctx.fill();
     }
 
