@@ -402,6 +402,8 @@
 
     const obstacles = [];
     const barriers = [];
+    const buildings = [];
+    const hazards = [];
     const lakes = [];
     const beacons = [];
     const paths = [];
@@ -580,7 +582,7 @@
         tries++;
       } while (
         tries < 40 &&
-        (dist(rx, ry, cx, cy) < 155 ||
+        (dist(rx, ry, cx, cy) < (index === 1 ? 375 : 155) ||
           !isClearOfPaths(rx, ry, rr + 16) ||
           !isClearOf(beacons, rx, ry, rr + 64) ||
           !isClearOf(cells, rx, ry, rr + 38) ||
@@ -609,7 +611,7 @@
         tries++;
       } while (
         tries < 45 &&
-        (dist(tx, ty, cx, cy) < 155 ||
+        (dist(tx, ty, cx, cy) < (index === 1 ? 375 : 155) ||
           !isClearOfPaths(tx, ty, tr + 14) ||
           !isClearOf(beacons, tx, ty, tr + 66) ||
           !isClearOf(cells, tx, ty, tr + 40) ||
@@ -629,37 +631,141 @@
       }
     }
 
-    // Forest Barriers: fallen mossy logs & weathered wooden rail fences
-    const barrierCount = index === 0 ? 14 : 12;
-    for (let i = 0; i < barrierCount; i++) {
-      let tries = 0;
-      while (tries < 40) {
-        tries++;
-        const bx = rand(180, cfg.worldW - 180);
-        const by = rand(180, cfg.worldH - 180);
-        const ang = rand(0, Math.PI);
-        const halfLen = rand(42, 68);
-        const x1 = bx - Math.cos(ang) * halfLen;
-        const y1 = by - Math.sin(ang) * halfLen;
-        const x2 = bx + Math.cos(ang) * halfLen;
-        const y2 = by + Math.sin(ang) * halfLen;
-        const radius = rand(11, 14);
-        const kind = i % 2 === 0 ? "log" : "fence";
+    // Forest / Mountain Barriers
+    if (index === 1) {
+      // LEVEL 2: Mountain Research Station compound around the central tower
+      const compoundBuildings = [
+        { x: cx - 220, y: cy - 175, w: 128, h: 82, kind: "lab", label: "LAB-01" },
+        { x: cx + 100, y: cy - 180, w: 108, h: 78, kind: "gen", label: "GEN-02" },
+        { x: cx - 210, y: cy + 125, w: 112, h: 72, kind: "hab", label: "HAB-03" },
+        { x: cx + 145, y: cy + 150, w: 84, h: 84, kind: "dome", label: "RADOME" },
+      ];
+      for (const bld of compoundBuildings) {
+        buildings.push(bld);
+      }
 
-        if (
-          dist(bx, by, cx, cy) < 185 ||
-          !isClearOfPaths(bx, by, halfLen * 0.6 + 26) ||
-          !isClearOfPaths(x1, y1, 24) ||
-          !isClearOfPaths(x2, y2, 24) ||
-          !isClearOf(beacons, bx, by, halfLen + 74) ||
-          !isClearOf(cells, bx, by, halfLen + 40) ||
-          !isClearOf(lakes, bx, by, halfLen + 18) ||
-          !isClearOf(obstacles, bx, by, halfLen * 0.5 + 22)
-        ) {
-          continue;
+      // Perimeter electric fences with wide walkable gates on N/S/E/W
+      const fx1 = cx - 320, fx2 = cx + 320;
+      const fy1 = cy - 260, fy2 = cy + 260;
+      const eFences = [
+        // Top left & right (north gate gap in center)
+        [fx1, fy1, cx - 75, fy1],
+        [cx + 75, fy1, fx2, fy1],
+        // Bottom left & right (south gate gap in center)
+        [fx1, fy2, cx - 75, fy2],
+        [cx + 75, fy2, fx2, fy2],
+        // West top & bottom (west gate gap)
+        [fx1, fy1, fx1, cy - 68],
+        [fx1, cy + 68, fx1, fy2],
+        // East top & bottom (east gate gap)
+        [fx2, fy1, fx2, cy - 68],
+        [fx2, cy + 68, fx2, fy2],
+      ];
+      for (const [x1, y1, x2, y2] of eFences) {
+        barriers.push({
+          kind: "electric",
+          x1,
+          y1,
+          x2,
+          y2,
+          cx: (x1 + x2) / 2,
+          cy: (y1 + y2) / 2,
+          r: 10,
+          ang: Math.atan2(y2 - y1, x2 - x1),
+          len: Math.hypot(x2 - x1, y2 - y1),
+          phase: rand(0, Math.PI * 2),
+        });
+      }
+
+      // Additional scattered mountain electric fence segments guarding approaches
+      for (let i = 0; i < 6; i++) {
+        let tries = 0;
+        while (tries < 35) {
+          tries++;
+          const bx = rand(210, cfg.worldW - 210);
+          const by = rand(210, cfg.worldH - 210);
+          const ang = rand(0, Math.PI);
+          const halfLen = rand(46, 72);
+          const x1 = bx - Math.cos(ang) * halfLen;
+          const y1 = by - Math.sin(ang) * halfLen;
+          const x2 = bx + Math.cos(ang) * halfLen;
+          const y2 = by + Math.sin(ang) * halfLen;
+          if (
+            dist(bx, by, cx, cy) < 420 ||
+            !isClearOfPaths(bx, by, halfLen * 0.55 + 24) ||
+            !isClearOf(beacons, bx, by, halfLen + 78) ||
+            !isClearOf(cells, bx, by, halfLen + 38) ||
+            !isClearOf(lakes, bx, by, halfLen + 20)
+          ) {
+            continue;
+          }
+          barriers.push({
+            kind: "electric",
+            x1,
+            y1,
+            x2,
+            y2,
+            cx: bx,
+            cy: by,
+            r: 10,
+            ang,
+            len: halfLen * 2,
+            phase: rand(0, Math.PI * 2),
+          });
+          break;
         }
-        barriers.push({ kind, x1, y1, x2, y2, cx: bx, cy: by, r: radius, ang, len: halfLen * 2 });
-        break;
+      }
+
+      // Dangerous mountain paths (unstable scree / electrified cable faults along trails)
+      for (const p of paths) {
+        if (p.pts.length < 6) continue;
+        const idxs = [Math.floor(p.pts.length * 0.42), Math.floor(p.pts.length * 0.68)];
+        for (const k of idxs) {
+          const pt = p.pts[k];
+          if (dist(pt.x, pt.y, cx, cy) < 340) continue;
+          if (!isClearOf(beacons, pt.x, pt.y, 110)) continue;
+          hazards.push({
+            x: pt.x,
+            y: pt.y,
+            r: rand(36, 48),
+            kind: Math.random() < 0.5 ? "voltage" : "rockslide",
+            phase: rand(0, Math.PI * 2),
+          });
+        }
+      }
+    } else {
+      // Forest Barriers: fallen mossy logs & weathered wooden rail fences
+      const barrierCount = 14;
+      for (let i = 0; i < barrierCount; i++) {
+        let tries = 0;
+        while (tries < 40) {
+          tries++;
+          const bx = rand(180, cfg.worldW - 180);
+          const by = rand(180, cfg.worldH - 180);
+          const ang = rand(0, Math.PI);
+          const halfLen = rand(42, 68);
+          const x1 = bx - Math.cos(ang) * halfLen;
+          const y1 = by - Math.sin(ang) * halfLen;
+          const x2 = bx + Math.cos(ang) * halfLen;
+          const y2 = by + Math.sin(ang) * halfLen;
+          const radius = rand(11, 14);
+          const kind = i % 2 === 0 ? "log" : "fence";
+
+          if (
+            dist(bx, by, cx, cy) < 185 ||
+            !isClearOfPaths(bx, by, halfLen * 0.6 + 26) ||
+            !isClearOfPaths(x1, y1, 24) ||
+            !isClearOfPaths(x2, y2, 24) ||
+            !isClearOf(beacons, bx, by, halfLen + 74) ||
+            !isClearOf(cells, bx, by, halfLen + 40) ||
+            !isClearOf(lakes, bx, by, halfLen + 18) ||
+            !isClearOf(obstacles, bx, by, halfLen * 0.5 + 22)
+          ) {
+            continue;
+          }
+          barriers.push({ kind, x1, y1, x2, y2, cx: bx, cy: by, r: radius, ang, len: halfLen * 2 });
+          break;
+        }
       }
     }
 
@@ -739,6 +845,8 @@
       tower,
       obstacles,
       barriers,
+      buildings,
+      hazards,
       lakes,
       beacons,
       paths,
@@ -1088,8 +1196,27 @@
     player.hurtTimer = Math.max(0, player.hurtTimer - dt);
     state.shake = Math.max(0, state.shake - dt * 22);
 
-    // Check water
+    // Check water & dangerous path hazard zones
     player.inWater = world.lakes.some((lk) => dist(player.x, player.y, lk.x, lk.y) < lk.r - 6);
+    const inHazard = world.hazards.find((hz) => dist(player.x, player.y, hz.x, hz.y) < hz.r);
+    player.inHazard = Boolean(inHazard);
+    if (inHazard && player.dashTimer <= 0) {
+      player.battery = Math.max(0, player.battery - dt * (inHazard.kind === "voltage" ? 9.5 : 5.5));
+      if (player.hurtTimer <= 0) {
+        player.hurtTimer = 0.55;
+        state.shake = Math.max(state.shake, 4.5);
+        audio.damage();
+        spawnParticles(
+          player.x,
+          player.y,
+          8,
+          inHazard.kind === "voltage" ? "#59d5ff" : "#f7b955",
+          35,
+          120,
+          0.35
+        );
+      }
+    }
 
     // Smooth velocity-based movement (WASD + Arrow Keys) with acceleration & friction
     if (player.dashTimer > 0) {
@@ -1116,7 +1243,7 @@
       if (input.keys.has("KeyA") || input.keys.has("ArrowLeft")) ix -= 1;
       if (input.keys.has("KeyD") || input.keys.has("ArrowRight")) ix += 1;
 
-      const speedMul = player.inWater ? 0.66 : 1.0;
+      const speedMul = player.inHazard ? 0.68 : player.inWater ? 0.66 : 1.0;
       if (ix !== 0 || iy !== 0) {
         const len = Math.hypot(ix, iy);
         ix /= len;
@@ -1173,18 +1300,49 @@
       }
     };
 
+    const resolveRectHit = (rx, ry, rw, rh) => {
+      const closestX = clamp(player.x, rx, rx + rw);
+      const closestY = clamp(player.y, ry, ry + rh);
+      resolveCircleHit(closestX, closestY, 0);
+    };
+
     for (let pass = 0; pass < 3; pass++) {
       // Rocks & trees
       for (const ob of world.obstacles) {
         resolveCircleHit(ob.x, ob.y, ob.r * (ob.kind === "tree" ? 0.72 : 0.92));
       }
-      // Fallen logs & wooden fence barriers (capsule segment collision)
+      // Research station buildings (solid walls & dome)
+      for (const bld of world.buildings) {
+        if (bld.kind === "dome") {
+          resolveCircleHit(bld.x + bld.w / 2, bld.y + bld.h / 2, bld.w * 0.48);
+        } else {
+          resolveRectHit(bld.x, bld.y, bld.w, bld.h);
+        }
+      }
+      // Fallen logs, wooden fences & electric fences (capsule segment collision)
       for (const br of world.barriers) {
         const sx = br.x2 - br.x1;
         const sy = br.y2 - br.y1;
         const lenSq = sx * sx + sy * sy;
         const t = lenSq > 0 ? clamp(((player.x - br.x1) * sx + (player.y - br.y1) * sy) / lenSq, 0, 1) : 0;
-        resolveCircleHit(br.x1 + sx * t, br.y1 + sy * t, br.r);
+        const hx = br.x1 + sx * t;
+        const hy = br.y1 + sy * t;
+        const beforeX = player.x;
+        const beforeY = player.y;
+        resolveCircleHit(hx, hy, br.r);
+        if (br.kind === "electric" && (player.x !== beforeX || player.y !== beforeY)) {
+          if (player.hurtTimer <= 0) {
+            player.hurtTimer = 0.55;
+            player.battery = Math.max(0, player.battery - 10);
+            state.shake = Math.max(state.shake, 7);
+            const ang = Math.atan2(player.y - hy, player.x - hx);
+            player.vx += Math.cos(ang) * 240;
+            player.vy += Math.sin(ang) * 240;
+            audio.damage();
+            spawnParticles(hx, hy, 14, "#59d5ff", 50, 170, 0.45);
+            spawnParticles(hx, hy, 6, "#f7b955", 40, 120, 0.35);
+          }
+        }
       }
       // Central tower base
       if (!world.tower.active) {
@@ -1930,6 +2088,41 @@
 
     // Lakes
     const now = performance.now() * 0.001;
+
+    // Dangerous mountain path hazard zones (voltage faults & unstable rockslides)
+    for (const hz of world.hazards) {
+      if (Math.abs(hz.x - cam.x) > state.viewW * 0.65 || Math.abs(hz.y - cam.y) > state.viewH * 0.65) continue;
+      const pulse = (Math.sin(now * 4 + hz.phase) + 1) * 0.5;
+      ctx.save();
+      const grad = ctx.createRadialGradient(hz.x, hz.y, 6, hz.x, hz.y, hz.r + 6);
+      if (hz.kind === "voltage") {
+        grad.addColorStop(0, `rgba(89, 213, 255, ${0.22 + pulse * 0.16})`);
+        grad.addColorStop(1, "rgba(89, 213, 255, 0)");
+      } else {
+        grad.addColorStop(0, `rgba(255, 92, 114, ${0.2 + pulse * 0.14})`);
+        grad.addColorStop(1, "rgba(255, 92, 114, 0)");
+      }
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(hz.x, hz.y, hz.r + 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = hz.kind === "voltage" ? "rgba(89, 213, 255, 0.58)" : "rgba(255, 130, 120, 0.58)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(hz.x, hz.y, hz.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Small warning icon / label
+      ctx.font = "700 9px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = hz.kind === "voltage" ? "#8be2ff" : "#ff9aa6";
+      ctx.fillText(hz.kind === "voltage" ? "⚡ HAZARD" : "▲ UNSTABLE", hz.x, hz.y + 3);
+      ctx.restore();
+    }
+
     for (const lk of world.lakes) {
       ctx.save();
       ctx.beginPath();
@@ -2414,9 +2607,106 @@
       }
     }
 
-    // Barriers (fallen mossy logs & wooden rail fences)
+    // Research Station Buildings (Level 2 Dark Mountain compound)
+    for (const bld of world.buildings) {
+      if (Math.abs(bld.x + bld.w / 2 - cam.x) > state.viewW * 0.72 || Math.abs(bld.y + bld.h / 2 - cam.y) > state.viewH * 0.72) continue;
+      ctx.save();
+      if (bld.kind === "dome") {
+        const dcx = bld.x + bld.w / 2;
+        const dcy = bld.y + bld.h / 2;
+        const dr = bld.w * 0.48;
+        ctx.fillStyle = "rgba(0, 0, 0, 0.46)";
+        ctx.beginPath();
+        ctx.arc(dcx + 6, dcy + 10, dr + 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        const domeGrad = ctx.createRadialGradient(dcx - 10, dcy - 10, 6, dcx, dcy, dr);
+        domeGrad.addColorStop(0, "#7589a6");
+        domeGrad.addColorStop(0.65, "#3a4659");
+        domeGrad.addColorStop(1, "#1e2633");
+        ctx.fillStyle = domeGrad;
+        ctx.strokeStyle = "#89b8ff";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(dcx, dcy, dr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Geodesic seams
+        ctx.strokeStyle = "rgba(180, 215, 255, 0.25)";
+        ctx.lineWidth = 1.2;
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(dcx, dcy);
+          ctx.lineTo(dcx + Math.cos(a) * dr, dcy + Math.sin(a) * dr);
+          ctx.stroke();
+        }
+        ctx.font = "700 9px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#c8e0ff";
+        ctx.fillText(bld.label, dcx, dcy + 3);
+      } else {
+        // Drop shadow
+        ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+        ctx.beginPath();
+        ctx.roundRect(bld.x + 8, bld.y + 10, bld.w, bld.h, 6);
+        ctx.fill();
+
+        // Steel / concrete roof body
+        ctx.fillStyle = bld.kind === "gen" ? "#2d323b" : bld.kind === "hab" ? "#303645" : "#253142";
+        ctx.strokeStyle = bld.kind === "gen" ? "#f7b955" : bld.kind === "hab" ? "#8da3c2" : "#59d5ff";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(bld.x, bld.y, bld.w, bld.h, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Corrugated roof ribs
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
+        ctx.lineWidth = 1.5;
+        for (let rx = bld.x + 14; rx < bld.x + bld.w - 8; rx += 14) {
+          ctx.beginPath();
+          ctx.moveTo(rx, bld.y + 4);
+          ctx.lineTo(rx, bld.y + bld.h - 4);
+          ctx.stroke();
+        }
+
+        if (bld.kind === "lab") {
+          // Glowing cyan skylights
+          ctx.fillStyle = "rgba(89, 213, 255, 0.35)";
+          ctx.strokeStyle = "#59d5ff";
+          ctx.lineWidth = 1;
+          ctx.fillRect(bld.x + 18, bld.y + 18, 34, 18);
+          ctx.strokeRect(bld.x + 18, bld.y + 18, 34, 18);
+          ctx.fillRect(bld.x + 70, bld.y + 18, 34, 18);
+          ctx.strokeRect(bld.x + 70, bld.y + 18, 34, 18);
+        } else if (bld.kind === "gen") {
+          // Hazard stripe pad + exhaust vents
+          ctx.fillStyle = "#f7b955";
+          ctx.fillRect(bld.x + 14, bld.y + bld.h - 14, bld.w - 28, 5);
+          ctx.fillStyle = "#191d24";
+          ctx.beginPath();
+          ctx.arc(bld.x + 30, bld.y + 28, 11, 0, Math.PI * 2);
+          ctx.arc(bld.x + 62, bld.y + 28, 11, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Warm doorway glow
+          ctx.fillStyle = "rgba(247, 185, 85, 0.35)";
+          ctx.fillRect(bld.x + bld.w / 2 - 16, bld.y + bld.h - 4, 32, 6);
+        }
+
+        ctx.font = "700 10px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillStyle = bld.kind === "gen" ? "#ffd27f" : "#cde6ff";
+        ctx.fillText(bld.label, bld.x + bld.w / 2, bld.y + bld.h - 20);
+      }
+      ctx.restore();
+    }
+
+    // Barriers (fallen mossy logs, wooden rail fences & electric fences)
     for (const br of world.barriers) {
-      if (Math.abs(br.cx - cam.x) > state.viewW * 0.7 || Math.abs(br.cy - cam.y) > state.viewH * 0.7) continue;
+      if (Math.abs(br.cx - cam.x) > state.viewW * 0.72 || Math.abs(br.cy - cam.y) > state.viewH * 0.72) continue;
       ctx.save();
       ctx.lineCap = "round";
 
@@ -2428,7 +2718,52 @@
       ctx.lineTo(br.x2 + 4, br.y2 + 7);
       ctx.stroke();
 
-      if (br.kind === "log") {
+      if (br.kind === "electric") {
+        // High-voltage crackling arc wires
+        const flicker = Math.sin(now * 18 + (br.phase || 0)) > -0.2;
+        ctx.strokeStyle = flicker ? "rgba(89, 213, 255, 0.9)" : "rgba(247, 185, 85, 0.85)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        const segs = Math.max(4, Math.floor(br.len / 28));
+        for (let i = 0; i <= segs; i++) {
+          const t = i / segs;
+          const px = br.x1 + (br.x2 - br.x1) * t;
+          const py = br.y1 + (br.y2 - br.y1) * t;
+          const jitter = i === 0 || i === segs ? 0 : Math.sin(now * 26 + i * 3.1 + (br.phase || 0)) * 3.5;
+          const nx = -Math.sin(br.ang);
+          const ny = Math.cos(br.ang);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px + nx * jitter, py + ny * jitter);
+        }
+        ctx.stroke();
+
+        // Steel secondary wire
+        ctx.strokeStyle = "rgba(180, 215, 255, 0.45)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(br.x1, br.y1);
+        ctx.lineTo(br.x2, br.y2);
+        ctx.stroke();
+
+        // High-voltage pylon posts
+        const posts = Math.max(2, Math.floor(br.len / 95) + 1);
+        for (let i = 0; i < posts; i++) {
+          const t = i / (posts - 1);
+          const px = br.x1 + (br.x2 - br.x1) * t;
+          const py = br.y1 + (br.y2 - br.y1) * t;
+          ctx.fillStyle = "#222b38";
+          ctx.strokeStyle = "#f7b955";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(px, py, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = flicker ? "#59d5ff" : "#f7b955";
+          ctx.beginPath();
+          ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (br.kind === "log") {
         // Bark body
         ctx.strokeStyle = "#4d3524";
         ctx.lineWidth = br.r * 2;
